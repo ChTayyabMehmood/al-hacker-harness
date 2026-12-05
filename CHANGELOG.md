@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Phases 6–8 — Personal Agent, MCP Extensibility, and Scheduler
+- Fixed `/connect` credentials input to use a native OpenTUI `<input>` with bracketed paste (`Ctrl+Shift+V` / terminal paste) and `Ctrl+V` clipboard support.
+- Fixed `/` slash completion list compression (`flexShrink: 0`), added an 8-item scrollable window (`1–8 of 18 · ↑↓ scroll`) with immediate single-arrow navigation, and enabled pressing Enter on a slash prefix (e.g. `/doct` -> `/doctor`) to execute the selected/unique match directly.
 - Added Personal profile tools: `mkdir`, `move`, `copy`, `delete`, `batch_move` (preview & collision-safe), `metadata`, `system_info`, `datetime`, `web_fetch` (SSRF private/local host blocking), `memory_search`, and `memory_save`.
 - Added `McpManager` (`@modelcontextprotocol/sdk` stdio client) with explicit `trusted` gating, restricted env, namespaced tools, and clean shutdown.
 - Added bounded read-only `task` subagent (`explore` / `review`, max depth 1, parent abort propagation).

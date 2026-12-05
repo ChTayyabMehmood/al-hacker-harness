@@ -339,4 +339,104 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     });
     expect(setup.captureCharFrame()).not.toContain("Command palette");
   });
+
+  test("regression: slash menu shows full window with single-arrow scroll, Enter runs prefix /doct, and /connect supports paste", async () => {
+    const ws = mkdtempSync(join(tmpdir(), "alhacker-tui-ux-"));
+    dirs.push(ws);
+
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      providers: [new ScriptedMockProvider([])],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    cleanups.push(() => rt.close());
+
+    const setup = await testRender(
+      React.createElement(AppShell, {
+        runtime: rt,
+        workspaceRoot: ws,
+        unicode: true,
+        reducedMotion: true,
+      }),
+      { width: 80, height: 24 },
+    );
+    cleanups.push(() => setup.renderer.destroy());
+
+    await act(async () => {
+      await setup.renderOnce();
+    });
+
+    // 1. Typing '/' shows /connect highlighted on row 0 plus 1-8 of 18 indicator.
+    await act(async () => {
+      setup.mockInput.pressKey("/");
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    const slashFrame = setup.captureCharFrame();
+    expect(slashFrame).toContain("❯ /connect");
+    expect(slashFrame).toContain("1–8 of 18");
+
+    // 2. Single Down arrow immediately highlights /models.
+    await act(async () => {
+      setup.mockInput.pressArrow("down");
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    expect(setup.captureCharFrame()).toContain("❯ /models");
+
+    // 3. Typing 'doct' (forming '/doct') and pressing Enter opens /doctor directly.
+    await act(async () => {
+      for (const ch of ["d", "o", "c", "t"]) {
+        setup.mockInput.pressKey(ch);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      setup.mockInput.pressEnter();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    expect(setup.captureCharFrame()).toContain("/doctor");
+
+    // Close /doctor, then open /connect and verify bracketed paste works on credentials input.
+    await act(async () => {
+      setup.mockInput.pressEscape();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      for (const ch of "/connect") {
+        setup.mockInput.pressKey(ch);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      setup.mockInput.pressEnter();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      setup.mockInput.pressEnter();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    expect(setup.captureCharFrame()).toContain("/connect › mock › credentials");
+
+    await act(async () => {
+      setup.renderer.keyInput.processPaste(new TextEncoder().encode("sk-pasted-api-key-999"));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    expect(setup.captureCharFrame()).toContain("sk-pasted-api-key-999");
+  });
 });

@@ -29,7 +29,7 @@ Current task: Final verification and GitHub sync
 
 ## Verification
 - `bun run format:check && bun run lint && bun run typecheck`: exit 0
-- `bun test`: 39 pass, 1 skipped (live DeepSeek), 0 fail (170 expect() calls across 13 files)
+- `bun test`: 40 pass, 1 skipped (live DeepSeek), 0 fail (176 expect() calls across 13 files)
 - `bun run test:security`: 5 pass, 0 fail
 - `bun run test:e2e`: 7 pass, 0 fail
 - `bun run build` & `bun run build:exe`: exit 0 (`dist/index.js`, `dist/alhacker`)

@@ -56,6 +56,8 @@ export interface OverlayHostProps {
   theme: SemanticTheme;
   glyphs: GlyphSet;
   width: number;
+  onApiKeyInput?: (value: string) => void;
+  onApiKeySubmit?: (value: string) => void;
 }
 
 export function OverlayHost({
@@ -65,6 +67,8 @@ export function OverlayHost({
   theme,
   glyphs,
   width,
+  onApiKeyInput,
+  onApiKeySubmit,
 }: OverlayHostProps): React.ReactNode {
   if (overlay.kind === "none") return null;
   const overlayWidth = width < 72 ? width : 70;
@@ -114,11 +118,23 @@ export function OverlayHost({
             style={{ fg: theme.text.secondary }}
           >{`/connect › ${overlay.providerId} › credentials`}</text>
           <text style={{ fg: theme.text.primary, marginTop: 1 }}>
-            Paste your API key (or press Enter if env var is set):
+            Paste or type your API key (or press Enter if env var is set):
           </text>
-          <text style={{ fg: theme.brand.accent }}>
-            {`${glyphs.prompt} ${"•".repeat(Math.min(36, overlay.apiKeyInput.length))}${glyphs.cursor}`}
-          </text>
+          <box style={{ flexDirection: "row", width: "100%", height: 1 }}>
+            <text style={{ fg: theme.brand.accent }}>{`${glyphs.prompt} `}</text>
+            <input
+              value={overlay.apiKeyInput}
+              focused={!overlay.testing && overlay.models.length === 0}
+              placeholder="sk-..."
+              onInput={(v) => onApiKeyInput?.(v)}
+              onSubmit={(v) => onApiKeySubmit?.(v)}
+              style={{
+                flexGrow: 1,
+                backgroundColor: theme.bg.surface,
+                textColor: theme.text.primary,
+              }}
+            />
+          </box>
           <text style={{ fg: theme.text.secondary }}>
             Note: local-first execution sends relevant prompt/tool context to the online provider
             API.

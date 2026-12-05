@@ -278,6 +278,35 @@ export function AppShell({
     [onExit, pushSystemMessage, runtime],
   );
 
+  const verifyConnectCredentials = useCallback(
+    (providerId: string, rawKey: string) => {
+      const cleaned = rawKey.replace(/[\r\n]/g, "").trim();
+      if (cleaned.length > 0) {
+        runtime.credentials.setApiKey(providerId, cleaned);
+      }
+      setOverlay((curr) =>
+        curr.kind === "connect_credentials"
+          ? { ...curr, apiKeyInput: cleaned, testing: true, statusMessage: undefined }
+          : curr,
+      );
+      const prov = runtime.providers.get(providerId);
+      void prov.validateConnection().then((res) => {
+        setOverlay((curr) =>
+          curr.kind === "connect_credentials"
+            ? {
+                ...curr,
+                testing: false,
+                statusMessage: res.ok ? `✓ ${res.message}` : `✗ ${res.message}`,
+                models: res.models ?? [],
+                selectedModelIdx: 0,
+              }
+            : curr,
+        );
+      });
+    },
+    [runtime],
+  );
+
   const submitPrompt = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
@@ -290,8 +319,20 @@ export function AppShell({
         const matched = matchSlashCommand(text);
         if (matched.command) {
           setDraft("");
+          setSlashMatchesIdx(0);
           await openOverlayForCommand(matched.command);
           return;
+        }
+        // If user typed a slash prefix (e.g. "/doct") and pressed Enter, run the selected/unique completion.
+        if (!text.includes(" ")) {
+          const candidates = completeSlashCommands(text);
+          const chosen = candidates[slashMatchesIdx] ?? candidates[0];
+          if (chosen) {
+            setDraft("");
+            setSlashMatchesIdx(0);
+            await openOverlayForCommand(chosen.command);
+            return;
+          }
         }
         pushSystemMessage(
           `Unknown command "${text.split(" ")[0]}". Type /help for commands.`,
@@ -322,7 +363,7 @@ export function AppShell({
         },
       });
     },
-    [openOverlayForCommand, pushSystemMessage, runtime],
+    [openOverlayForCommand, pushSystemMessage, runtime, slashMatchesIdx],
   );
 
   const activeSlashMatches = useMemo(
@@ -377,55 +418,54 @@ export function AppShell({
         return;
       }
       if (overlay.kind === "connect_credentials") {
-        if (key.name === "backspace") {
-          setOverlay({ ...overlay, apiKeyInput: overlay.apiKeyInput.slice(0, -1) });
-        } else if (key.name === "up" && overlay.models.length > 0) {
+        if (key.ctrl && key.name === "v" && !overlay.testing && overlay.models.length === 0) {
+          const clipCmd = Bun.which("wl-paste")
+            ? ["wl-paste", "--no-newline"]
+            : Bun.which("xclip")
+              ? ["xclip", "-o", "-selection", "clipboard"]
+              : Bun.which("xsel")
+                ? ["xsel", "-ob"]
+                : null;
+          if (clipCmd) {
+            const res = Bun.spawnSync(clipCmd, { stdout: "pipe", stderr: "pipe" });
+            const pasted = res.stdout
+              .toString("utf8")
+              .replace(/[\r\n]/g, "")
+              .trim();
+            if (pasted.length > 0) {
+              setOverlay((curr) =>
+                curr.kind === "connect_credentials"
+                  ? { ...curr, apiKeyInput: curr.apiKeyInput + pasted }
+                  : curr,
+              );
+            }
+          }
+          return;
+        }
+        if (key.name === "up" && overlay.models.length > 0) {
           setOverlay({ ...overlay, selectedModelIdx: Math.max(0, overlay.selectedModelIdx - 1) });
         } else if (key.name === "down" && overlay.models.length > 0) {
           setOverlay({
             ...overlay,
             selectedModelIdx: Math.min(overlay.models.length - 1, overlay.selectedModelIdx + 1),
           });
-        } else if (key.name === "return" || key.name === "enter") {
-          if (overlay.models.length > 0) {
-            const chosen = overlay.models[overlay.selectedModelIdx];
-            if (chosen) {
-              runtime.saveDefaultProviderConfig(overlay.providerId, chosen.id);
-              const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
-                providerId: overlay.providerId,
-                modelId: chosen.id,
-              });
-              setTuiState((p) => ({
-                ...p,
-                providerId: updated.providerId,
-                modelId: updated.modelId,
-                providerConfigured: true,
-              }));
-              setOverlay({ kind: "none" });
-              pushSystemMessage(`Connected ${overlay.providerId} (${chosen.id}).`);
-            }
-            return;
+        } else if ((key.name === "return" || key.name === "enter") && overlay.models.length > 0) {
+          const chosen = overlay.models[overlay.selectedModelIdx];
+          if (chosen) {
+            runtime.saveDefaultProviderConfig(overlay.providerId, chosen.id);
+            const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
+              providerId: overlay.providerId,
+              modelId: chosen.id,
+            });
+            setTuiState((p) => ({
+              ...p,
+              providerId: updated.providerId,
+              modelId: updated.modelId,
+              providerConfigured: true,
+            }));
+            setOverlay({ kind: "none" });
+            pushSystemMessage(`Connected ${overlay.providerId} (${chosen.id}).`);
           }
-          if (overlay.apiKeyInput.trim().length > 0) {
-            runtime.credentials.setApiKey(overlay.providerId, overlay.apiKeyInput.trim());
-          }
-          setOverlay({ ...overlay, testing: true, statusMessage: undefined });
-          const prov = runtime.providers.get(overlay.providerId);
-          void prov.validateConnection().then((res) => {
-            setOverlay((curr) =>
-              curr.kind === "connect_credentials"
-                ? {
-                    ...curr,
-                    testing: false,
-                    statusMessage: res.ok ? `✓ ${res.message}` : `✗ ${res.message}`,
-                    models: res.models ?? [],
-                    selectedModelIdx: 0,
-                  }
-                : curr,
-            );
-          });
-        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
-          setOverlay({ ...overlay, apiKeyInput: overlay.apiKeyInput + key.sequence });
         }
         return;
       }
@@ -835,24 +875,53 @@ export function AppShell({
         theme={theme}
         glyphs={glyphs}
         width={width}
+        onApiKeyInput={(val) =>
+          setOverlay((curr) =>
+            curr.kind === "connect_credentials" ? { ...curr, apiKeyInput: val } : curr,
+          )
+        }
+        onApiKeySubmit={(val) => {
+          if (overlay.kind === "connect_credentials") {
+            verifyConnectCredentials(overlay.providerId, val);
+          }
+        }}
       />
 
-      {activeSlashMatches.length > 0 && overlay.kind === "none" && (
-        <box style={{ flexDirection: "column", marginBottom: 1 }}>
-          {activeSlashMatches.slice(0, 5).map((m, idx) => (
-            <text key={m.command}>
-              <span style={{ fg: idx === slashMatchesIdx ? theme.brand.accent : theme.text.muted }}>
-                {idx === slashMatchesIdx ? `${glyphs.prompt} ` : "  "}
-              </span>
-              <span style={{ fg: theme.text.primary }}>{m.command.padEnd(14)}</span>
-              <span style={{ fg: theme.text.secondary }}>{m.description}</span>
-            </text>
-          ))}
-        </box>
-      )}
+      {activeSlashMatches.length > 0 &&
+        overlay.kind === "none" &&
+        (() => {
+          const maxVisible = Math.max(4, Math.min(8, height - 10));
+          const safeIdx = Math.min(slashMatchesIdx, activeSlashMatches.length - 1);
+          const half = Math.floor(maxVisible / 2);
+          const maxStart = Math.max(0, activeSlashMatches.length - maxVisible);
+          const start = Math.max(0, Math.min(maxStart, safeIdx - half));
+          const visibleSlice = activeSlashMatches.slice(start, start + maxVisible);
+          return (
+            <box style={{ flexDirection: "column", flexShrink: 0, marginBottom: 1 }}>
+              {visibleSlice.map((m, i) => {
+                const absIdx = start + i;
+                const focused = absIdx === safeIdx;
+                return (
+                  <text key={m.command}>
+                    <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                      {focused ? `${glyphs.prompt} ` : "  "}
+                    </span>
+                    <span style={{ fg: theme.text.primary }}>{m.command.padEnd(14)}</span>
+                    <span style={{ fg: theme.text.secondary }}>{m.description}</span>
+                  </text>
+                );
+              })}
+              {activeSlashMatches.length > maxVisible && (
+                <text style={{ fg: theme.text.muted }}>
+                  {`  ${start + 1}–${start + visibleSlice.length} of ${activeSlashMatches.length} · ↑↓ scroll · Tab complete · Enter run`}
+                </text>
+              )}
+            </box>
+          );
+        })()}
 
       {atMatch && atMatch.files.length > 0 && overlay.kind === "none" && (
-        <box style={{ flexDirection: "column", marginBottom: 1 }}>
+        <box style={{ flexDirection: "column", flexShrink: 0, marginBottom: 1 }}>
           {atMatch.files.map((f, idx) => (
             <text key={f}>
               <span style={{ fg: idx === fileMatchesIdx ? theme.brand.accent : theme.text.muted }}>
@@ -870,7 +939,11 @@ export function AppShell({
           value={draft}
           focused={overlay.kind === "none" && !tuiState.pendingApproval}
           placeholder="Ask ALHACKER or type /help..."
-          onInput={(v) => setDraft(v)}
+          onInput={(v) => {
+            setDraft(v);
+            setSlashMatchesIdx(0);
+            setFileMatchesIdx(0);
+          }}
           onSubmit={(v) => {
             void submitPrompt(v);
           }}

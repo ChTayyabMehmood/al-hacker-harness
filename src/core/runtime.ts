@@ -61,6 +61,7 @@ import {
   webFetchTool,
 } from "./tools/builtin/personal-info.ts";
 import { launchAppTool, processKillTool, processListTool } from "./tools/builtin/personal-ops.ts";
+import { createMcpResourceTools } from "./tools/builtin/mcp-tools.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
 import { shellTool } from "./tools/builtin/shell.ts";
@@ -201,6 +202,9 @@ export class HarnessRuntime {
       this.tools.register(launchAppTool);
       this.tools.register(createMemorySearchTool(this.memory));
       this.tools.register(createMemorySaveTool(this.memory));
+      for (const mcpTool of createMcpResourceTools(this.mcp)) {
+        this.tools.register(mcpTool);
+      }
       this.tools.register(
         createTaskTool({
           db: this.db,
@@ -217,7 +221,7 @@ export class HarnessRuntime {
     for (const active of this.activeRunsById.values()) {
       active.controller.abort();
     }
-    void this.mcp.closeAll();
+    void this.mcp.closeAll(this.tools);
     this.db.close();
   }
 
@@ -561,6 +565,41 @@ export class HarnessRuntime {
 
   listScheduledTasks(): ScheduledTaskRow[] {
     return this.db.listScheduledTasks();
+  }
+
+  async connectMcpServer(name: string): Promise<string[]> {
+    return this.mcp.connectServer(name, this.tools);
+  }
+
+  async disconnectMcpServer(name: string): Promise<boolean> {
+    return this.mcp.disconnectServer(name, this.tools);
+  }
+
+  async refreshMcpServer(name: string): Promise<string[]> {
+    return this.mcp.refreshTools(name, this.tools);
+  }
+
+  saveAndRegisterMcpServer(
+    name: string,
+    entry: HarnessConfig["mcpServers"][string],
+  ): void {
+    this.config.mcpServers[name] = entry;
+    this.mcp.registerConfig(name, entry);
+    saveConfig(this.config, this.configPath);
+  }
+
+  async removeMcpServer(name: string): Promise<boolean> {
+    const removedRuntime = await this.mcp.removeServer(name, this.tools);
+    const removedCfg = name in this.config.mcpServers;
+    if (removedCfg) {
+      delete this.config.mcpServers[name];
+      saveConfig(this.config, this.configPath);
+    }
+    return removedRuntime || removedCfg;
+  }
+
+  listDelegatedTasks(sessionId?: string) {
+    return this.db.listTasks(sessionId);
   }
 
   saveDefaultProviderConfig(providerId: string, modelId: string): void {

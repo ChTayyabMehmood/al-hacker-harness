@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { AgentProfileId, CodingMode } from "../../config/schema.ts";
-import type { ActionCategory, RiskLevel } from "../permissions/types.ts";
+import type { SharedBudgetLedger } from "../agent/budgets.ts";
+import type { ActionCategory, ApprovalHandler, RiskLevel } from "../permissions/types.ts";
 
 export interface ArtifactStoreRef {
   saveText(kind: string, content: string): { artifactId: string; path: string; bytes: number };
@@ -17,6 +18,10 @@ export interface ToolContext {
   maxOutputChars: number;
   knownSecrets: readonly string[];
   artifacts?: ArtifactStoreRef;
+  depth?: number;
+  budgetLedger?: SharedBudgetLedger;
+  parentTaskId?: string;
+  approvalHandler?: ApprovalHandler;
   onPlanUpdate?: (
     steps: Array<{
       id: string;
@@ -51,6 +56,8 @@ export interface ToolDefinition<TInput = unknown> {
   readonly timeoutMs?: number;
   readonly profiles?: readonly AgentProfileId[];
   readonly inputSchema: z.ZodType<TInput>;
+  readonly rawJsonSchema?: Record<string, unknown>;
+  validateInput?(raw: unknown): { ok: true; data: TInput } | { ok: false; error: string };
   describeTarget(input: TInput): string;
   resolvePath?(input: TInput): string | undefined;
   resolvePaths?(input: TInput): string[];

@@ -6,6 +6,7 @@ import type { RuntimeEventDispatcher } from "../events/dispatcher.ts";
 import { type PermissionEngine, resolveCanonicalTarget } from "../permissions/engine.ts";
 import type { ApprovalHandler, ApprovalRecord } from "../permissions/types.ts";
 import type { ProviderToolSpec } from "../providers/types.ts";
+import type { SharedBudgetLedger } from "../agent/budgets.ts";
 import type { ArtifactStoreRef, ToolDefinition, ToolExecutionResult } from "./types.ts";
 
 export interface DispatchToolInput {
@@ -22,6 +23,9 @@ export interface DispatchToolInput {
   defaultTimeoutMs: number;
   knownSecrets: readonly string[];
   artifacts?: ArtifactStoreRef;
+  depth?: number;
+  budgetLedger?: SharedBudgetLedger;
+  parentTaskId?: string;
   approvalHandler?: ApprovalHandler;
   onApprovalPending?: (record: ApprovalRecord) => void;
   onApprovalResolved?: (record: ApprovalRecord) => void;
@@ -55,6 +59,10 @@ export class ToolRegistry {
     this.tools.set(tool.name, tool as ToolDefinition<unknown>);
   }
 
+  unregister(name: string): boolean {
+    return this.tools.delete(name);
+  }
+
   get(name: string): ToolDefinition<unknown> | undefined {
     return this.tools.get(name);
   }
@@ -70,6 +78,7 @@ export class ToolRegistry {
       name: t.name,
       description: t.description,
       inputSchema: t.inputSchema,
+      jsonSchema: t.rawJsonSchema,
     }));
   }
 }
@@ -135,33 +144,62 @@ export class ToolExecutor {
       };
     }
 
-    const parsed = tool.inputSchema.safeParse(input.rawArgs);
-    if (!parsed.success) {
-      const msg = `Invalid arguments for "${tool.name}": ${parsed.error.message}`;
-      this.events.emit(
-        "tool.failed",
-        input.sessionId,
-        {
-          toolCallId: input.toolCallId,
-          toolName: tool.name,
-          verb: tool.verb,
-          target: tool.name,
+    let validArgs: unknown;
+    if (tool.validateInput) {
+      const validated = tool.validateInput(input.rawArgs);
+      if (!validated.ok) {
+        const msg = `Invalid arguments for "${tool.name}": ${validated.error}`;
+        this.events.emit(
+          "tool.failed",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: tool.name,
+            durationMs: 0,
+            errorCode: "VALIDATION_ERROR",
+            errorMessage: msg,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "invalid",
           durationMs: 0,
           errorCode: "VALIDATION_ERROR",
           errorMessage: msg,
-        },
-        input.runId,
-      );
-      return {
-        ok: false,
-        status: "invalid",
-        durationMs: 0,
-        errorCode: "VALIDATION_ERROR",
-        errorMessage: msg,
-      };
+        };
+      }
+      validArgs = validated.data;
+    } else {
+      const parsed = tool.inputSchema.safeParse(input.rawArgs);
+      if (!parsed.success) {
+        const msg = `Invalid arguments for "${tool.name}": ${parsed.error.message}`;
+        this.events.emit(
+          "tool.failed",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: tool.name,
+            durationMs: 0,
+            errorCode: "VALIDATION_ERROR",
+            errorMessage: msg,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "invalid",
+          durationMs: 0,
+          errorCode: "VALIDATION_ERROR",
+          errorMessage: msg,
+        };
+      }
+      validArgs = parsed.data;
     }
-
-    const validArgs = parsed.data;
     const rawTarget = redactSecrets(
       sanitizeTerminalText(tool.describeTarget(validArgs)),
       input.knownSecrets,
@@ -534,6 +572,10 @@ export class ToolExecutor {
         maxOutputChars: input.maxOutputChars,
         knownSecrets: input.knownSecrets,
         artifacts: input.artifacts,
+        depth: input.depth,
+        budgetLedger: input.budgetLedger,
+        parentTaskId: input.parentTaskId,
+        approvalHandler: input.approvalHandler,
         onPlanUpdate: input.onPlanUpdate,
         onAskUser: input.onAskUser,
       });

@@ -11,6 +11,7 @@ export type CanonicalSlashCommand =
   | "/build"
   | "/new"
   | "/sessions"
+  | "/tasks"
   | "/skills"
   | "/tools"
   | "/mcp"
@@ -84,6 +85,12 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
     command: "/sessions",
     aliases: ["/resume"],
     description: "Search, resume, rename, or delete sessions",
+    available: true,
+  },
+  {
+    command: "/tasks",
+    aliases: [],
+    description: "Inspect delegated subagent tasks & lifecycle",
     available: true,
   },
   {

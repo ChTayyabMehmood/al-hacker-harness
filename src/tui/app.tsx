@@ -314,6 +314,13 @@ export function AppShell({
             selectedIdx: 0,
           });
           return;
+        case "/tasks":
+          setOverlay({
+            kind: "tasks",
+            tasks: runtime.listDelegatedTasks(s.sessionId),
+            selectedIdx: 0,
+          });
+          return;
         case "/skills":
           setOverlay({
             kind: "skills",
@@ -327,12 +334,8 @@ export function AppShell({
         case "/mcp":
           setOverlay({
             kind: "mcp",
-            servers: Object.entries(runtime.config.mcpServers).map(([name, cfg]) => ({
-              name,
-              command: cfg.command,
-              trusted: cfg.trusted,
-              connected: false,
-            })),
+            servers: runtime.mcp.listServers(),
+            selectedIdx: 0,
           });
           return;
         case "/context":
@@ -1075,6 +1078,123 @@ export function AppShell({
               selectedIdx: 0,
             });
           }
+        }
+        return;
+      }
+      if (overlay.kind === "tasks") {
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, overlay.tasks.length - 1), overlay.selectedIdx + 1),
+          });
+        }
+        return;
+      }
+      if (overlay.kind === "mcp") {
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+          return;
+        }
+        if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, overlay.servers.length - 1), overlay.selectedIdx + 1),
+          });
+          return;
+        }
+        const selected = overlay.servers[overlay.selectedIdx];
+        if (!selected) return;
+
+        if (key.name === "return" || key.name === "enter" || key.name === "c") {
+          setOverlay({ ...overlay, message: `Connecting ${selected.name}…` });
+          void runtime
+            .connectMcpServer(selected.name)
+            .then((tools) => {
+              setOverlay((curr) =>
+                curr.kind === "mcp"
+                  ? {
+                      ...curr,
+                      servers: runtime.mcp.listServers(),
+                      message: `Connected ${selected.name} (${tools.length} tool(s)).`,
+                    }
+                  : curr,
+              );
+            })
+            .catch((err) => {
+              setOverlay((curr) =>
+                curr.kind === "mcp"
+                  ? {
+                      ...curr,
+                      servers: runtime.mcp.listServers(),
+                      message: err instanceof Error ? err.message : String(err),
+                    }
+                  : curr,
+              );
+            });
+          return;
+        }
+        if (key.name === "d") {
+          void runtime.disconnectMcpServer(selected.name).then((ok) => {
+            setOverlay((curr) =>
+              curr.kind === "mcp"
+                ? {
+                    ...curr,
+                    servers: runtime.mcp.listServers(),
+                    message: ok ? `Disconnected ${selected.name}.` : `${selected.name} not connected.`,
+                  }
+                : curr,
+            );
+          });
+          return;
+        }
+        if (key.name === "r") {
+          void runtime
+            .refreshMcpServer(selected.name)
+            .then((tools) => {
+              setOverlay((curr) =>
+                curr.kind === "mcp"
+                  ? {
+                      ...curr,
+                      servers: runtime.mcp.listServers(),
+                      message: `Refreshed ${selected.name} (${tools.length} tool(s)).`,
+                    }
+                  : curr,
+              );
+            })
+            .catch((err) => {
+              setOverlay((curr) =>
+                curr.kind === "mcp"
+                  ? {
+                      ...curr,
+                      servers: runtime.mcp.listServers(),
+                      message: err instanceof Error ? err.message : String(err),
+                    }
+                  : curr,
+              );
+            });
+          return;
+        }
+        if (key.name === "e") {
+          const toggle = async () => {
+            if (selected.enabled) {
+              await runtime.mcp.disableServer(selected.name, runtime.tools);
+            } else {
+              runtime.mcp.enableServer(selected.name);
+            }
+            setOverlay((curr) =>
+              curr.kind === "mcp"
+                ? {
+                    ...curr,
+                    servers: runtime.mcp.listServers(),
+                    message: `${selected.enabled ? "Disabled" : "Enabled"} ${selected.name}.`,
+                  }
+                : curr,
+            );
+          };
+          void toggle();
+          return;
         }
         return;
       }

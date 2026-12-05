@@ -8,7 +8,7 @@
 
 import { HarnessError } from "../../shared/errors.ts";
 import { classifyHttpError, classifyThrownError } from "./errors.ts";
-import { zodToToolParameters } from "./schema.ts";
+import { resolveToolParameters } from "./schema.ts";
 import {
   fetchWithRedirectSafety,
   parseSseStream,
@@ -416,7 +416,7 @@ export class GeminiProvider implements ModelProvider {
           functionDeclarations: request.tools.map((spec) => ({
             name: spec.name,
             description: spec.description,
-            parameters: zodToToolParameters(spec.inputSchema),
+            parameters: resolveToolParameters(spec),
           })),
         },
       ];

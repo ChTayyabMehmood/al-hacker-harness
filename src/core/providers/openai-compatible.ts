@@ -8,7 +8,7 @@
 
 import { HarnessError } from "../../shared/errors.ts";
 import { classifyHttpError, classifyThrownError } from "./errors.ts";
-import { zodToToolParameters, safeParseToolArguments } from "./schema.ts";
+import { resolveToolParameters, safeParseToolArguments } from "./schema.ts";
 import {
   fetchWithRedirectSafety,
   isLoopbackUrl,
@@ -582,7 +582,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
         function: {
           name: spec.name,
           description: spec.description,
-          parameters: zodToToolParameters(spec.inputSchema),
+          parameters: resolveToolParameters(spec),
         },
       }));
       body.tool_choice = "auto";

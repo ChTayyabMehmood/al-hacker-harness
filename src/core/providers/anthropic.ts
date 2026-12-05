@@ -7,7 +7,7 @@
 
 import { HarnessError } from "../../shared/errors.ts";
 import { classifyHttpError, classifyThrownError } from "./errors.ts";
-import { safeParseToolArguments, zodToToolParameters } from "./schema.ts";
+import { resolveToolParameters, safeParseToolArguments } from "./schema.ts";
 import {
   fetchWithRedirectSafety,
   parseSseStream,
@@ -396,7 +396,7 @@ export class AnthropicProvider implements ModelProvider {
       body.tools = request.tools.map((spec) => ({
         name: spec.name,
         description: spec.description,
-        input_schema: zodToToolParameters(spec.inputSchema),
+        input_schema: resolveToolParameters(spec),
       }));
     }
 

@@ -243,6 +243,222 @@ scheduleCmd
     }
   });
 
+const mcpCmd = program.command("mcp").description("Manage configured MCP servers");
+
+mcpCmd
+  .command("list")
+  .description("List configured MCP servers and their states")
+  .option("--json", "Emit JSON")
+  .action((opts: { json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const servers = rt.mcp.listServers();
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(servers)}\n`);
+      } else if (servers.length === 0) {
+        process.stdout.write("No MCP servers configured.\n");
+      } else {
+        for (const s of servers) {
+          process.stdout.write(
+            `${s.name.padEnd(18)} [${s.state}] transport=${s.transport} trusted=${s.trusted} tools=${s.tools.length}\n`,
+          );
+        }
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("inspect")
+  .description("Inspect a configured MCP server")
+  .argument("<name>", "MCP server name")
+  .action((name: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const cfg = rt.mcp.getConfig(name);
+      const status = rt.mcp.listServers().find((s) => s.name === name);
+      if (!cfg) {
+        process.stderr.write(`MCP server not found: ${name}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      process.stdout.write(`${JSON.stringify({ config: cfg, status }, null, 2)}\n`);
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("add")
+  .description("Register an MCP server in config (trusted=false by default unless --trusted)")
+  .argument("<name>", "MCP server name")
+  .option("--transport <type>", "Transport: stdio | streamable-http | sse", "stdio")
+  .option("--command <cmd>", "Command for stdio transport")
+  .option("--arg <args...>", "Arguments for stdio command")
+  .option("--cwd <dir>", "Working directory for stdio command")
+  .option("--url <url>", "Endpoint URL for streamable-http or sse transport")
+  .option("--allow-insecure-http", "Explicitly allow local HTTP without TLS")
+  .option("--auth <type>", "Remote auth type: none | bearer | oauth", "none")
+  .option("--token-env <envVar>", "Environment variable holding bearer token")
+  .option("--trusted", "Explicitly mark server trusted to run")
+  .action(
+    (
+      name: string,
+      opts: {
+        transport: string;
+        command?: string;
+        arg?: string[];
+        cwd?: string;
+        url?: string;
+        allowInsecureHttp?: boolean;
+        auth: string;
+        tokenEnv?: string;
+        trusted?: boolean;
+      },
+    ) => {
+      const rt = new HarnessRuntime();
+      try {
+        const transport =
+          opts.transport === "streamable-http" || opts.transport === "sse"
+            ? opts.transport
+            : "stdio";
+        rt.saveAndRegisterMcpServer(name, {
+          transport,
+          command: opts.command,
+          args: opts.arg ?? [],
+          cwd: opts.cwd ? resolve(opts.cwd) : undefined,
+          env: {},
+          url: opts.url,
+          headers: {},
+          allowInsecureHttp: Boolean(opts.allowInsecureHttp),
+          auth:
+            opts.auth === "bearer" || opts.auth === "oauth"
+              ? { type: opts.auth, tokenEnv: opts.tokenEnv, scopes: [] }
+              : undefined,
+          enabled: true,
+          trusted: Boolean(opts.trusted),
+          timeoutMs: 15_000,
+          startupTimeoutMs: 15_000,
+          source: "user",
+        });
+        process.stdout.write(`Saved MCP server "${name}" (trusted=${Boolean(opts.trusted)}).\n`);
+      } finally {
+        rt.close();
+      }
+    },
+  );
+
+mcpCmd
+  .command("connect")
+  .description("Connect to a trusted MCP server and list discovered tools")
+  .argument("<name>", "MCP server name")
+  .action(async (name: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const tools = await rt.connectMcpServer(name);
+      process.stdout.write(`Connected "${name}" (${tools.length} tool(s)): ${tools.join(", ")}\n`);
+      await rt.disconnectMcpServer(name);
+    } catch (err) {
+      process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("enable")
+  .description("Enable a configured MCP server")
+  .argument("<name>", "MCP server name")
+  .action((name: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      rt.mcp.enableServer(name);
+      if (rt.config.mcpServers[name]) {
+        rt.saveAndRegisterMcpServer(name, { ...rt.config.mcpServers[name], enabled: true });
+      }
+      process.stdout.write(`Enabled MCP server "${name}".\n`);
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("disable")
+  .description("Disable a configured MCP server")
+  .argument("<name>", "MCP server name")
+  .action(async (name: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      await rt.mcp.disableServer(name, rt.tools);
+      if (rt.config.mcpServers[name]) {
+        rt.saveAndRegisterMcpServer(name, { ...rt.config.mcpServers[name], enabled: false });
+      }
+      process.stdout.write(`Disabled MCP server "${name}".\n`);
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("remove")
+  .description("Remove a configured MCP server")
+  .argument("<name>", "MCP server name")
+  .action(async (name: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const ok = await rt.removeMcpServer(name);
+      process.stdout.write(ok ? `Removed MCP server "${name}".\n` : `Not found: ${name}\n`);
+      if (!ok) process.exitCode = 1;
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("auth")
+  .description("Authenticate a remote OAuth MCP server")
+  .argument("<name>", "MCP server name")
+  .action(async (name: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const res = await rt.mcp.authenticateOAuth(name, (url) => {
+        process.stdout.write(`Open this authorization URL in your browser:\n${url}\n`);
+      });
+      process.stdout.write(`${res.message}\n`);
+      if (!res.ok) process.exitCode = 1;
+    } finally {
+      rt.close();
+    }
+  });
+
+const tasksCmd = program.command("tasks").description("Inspect delegated subagent tasks");
+tasksCmd
+  .command("list")
+  .description("List delegated subagent tasks")
+  .option("--session <sessionId>", "Filter by session ID")
+  .option("--json", "Emit JSON")
+  .action((opts: { session?: string; json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const list = rt.listDelegatedTasks(opts.session);
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(list)}\n`);
+      } else if (list.length === 0) {
+        process.stdout.write("No delegated tasks found.\n");
+      } else {
+        for (const t of list) {
+          process.stdout.write(
+            `${t.id}  [${t.status}]  ${t.subagent}  tokens=${t.tokensUsed}  ${t.objective}\n`,
+          );
+        }
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
 if (import.meta.main) {
   await program.parseAsync(process.argv);
 }

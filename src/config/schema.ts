@@ -8,6 +8,47 @@ import { HarnessError } from "../shared/errors.ts";
 export const AgentProfileIdSchema = z.enum(["coding", "personal"]);
 export type AgentProfileId = z.infer<typeof AgentProfileIdSchema>;
 
+export const McpAuthSchema = z.object({
+  type: z.enum(["none", "bearer", "oauth"]).default("none"),
+  tokenEnv: z.string().min(1).optional(),
+  clientId: z.string().min(1).optional(),
+  scopes: z.array(z.string()).default([]),
+});
+
+export const McpServerConfigSchema = z.object({
+  transport: z.enum(["stdio", "streamable-http", "sse"]).default("stdio"),
+  command: z.string().min(1).optional(),
+  args: z.array(z.string()).default([]),
+  cwd: z.string().min(1).optional(),
+  env: z.record(z.string(), z.string()).default({}),
+  url: z.string().url().optional(),
+  headers: z.record(z.string(), z.string()).default({}),
+  allowInsecureHttp: z.boolean().default(false),
+  auth: McpAuthSchema.optional(),
+  enabled: z.boolean().default(true),
+  trusted: z.boolean().default(false),
+  timeoutMs: z.number().int().min(1000).max(300_000).default(15_000),
+  startupTimeoutMs: z.number().int().min(1000).max(120_000).default(15_000),
+  source: z.enum(["user", "project"]).optional(),
+});
+export type McpServerEntryConfig = z.infer<typeof McpServerConfigSchema>;
+
+export const McpServersMapSchema = z.record(z.string(), McpServerConfigSchema).default({});
+
+export const CustomAgentProfileConfigSchema = z.object({
+  displayName: z.string().min(1).optional(),
+  description: z.string().min(1),
+  instructions: z.string().min(1),
+  preferredProvider: z.string().optional(),
+  preferredModel: z.string().optional(),
+  reasoning: z.boolean().optional(),
+  allowedTools: z.array(z.string()).optional(),
+  skills: z.array(z.string()).default([]),
+  maxSteps: z.number().int().min(1).max(100).optional(),
+  readOnly: z.boolean().default(true),
+});
+export type CustomAgentProfileConfig = z.infer<typeof CustomAgentProfileConfigSchema>;
+
 export const CodingModeSchema = z.enum(["plan", "build"]);
 export type CodingMode = z.infer<typeof CodingModeSchema>;
 
@@ -122,17 +163,26 @@ export const HarnessConfigSchema = z.object({
       useDefaultBackground: false,
     }),
   trustedWorkspaces: z.array(z.string()).default([]),
-  mcpServers: z
-    .record(
-      z.string(),
-      z.object({
-        command: z.string().min(1),
-        args: z.array(z.string()).default([]),
-        env: z.record(z.string(), z.string()).default({}),
-        trusted: z.boolean().default(false),
-      }),
-    )
-    .default({}),
+  mcpServers: McpServersMapSchema,
+  customAgents: z.record(z.string(), CustomAgentProfileConfigSchema).default({}),
+  progressiveTools: z
+    .object({
+      enabled: z.boolean().default(false),
+      coreTools: z.array(z.string()).default([]),
+    })
+    .default({ enabled: false, coreTools: [] }),
+  lsp: z
+    .object({
+      enabled: z.boolean().default(true),
+      startupTimeoutMs: z.number().int().min(500).max(30_000).default(5000),
+    })
+    .default({ enabled: true, startupTimeoutMs: 5000 }),
+  sandbox: z
+    .object({
+      mode: z.enum(["auto", "bwrap", "none"]).default("auto"),
+      allowNetwork: z.boolean().default(true),
+    })
+    .default({ mode: "auto", allowNetwork: true }),
   tools: z
     .object({
       webSearch: z
@@ -180,6 +230,48 @@ export function loadConfig(configPath = getDefaultConfigPath()): HarnessConfig {
     throw new HarnessError("VALIDATION_ERROR", `Invalid config schema: ${result.error.message}`);
   }
   return result.data;
+}
+
+export function loadLayeredConfig(
+  workspaceRoot: string,
+  userConfigPath = getDefaultConfigPath(),
+): HarnessConfig {
+  const userCfg = loadConfig(userConfigPath);
+  const projectConfigPath = join(workspaceRoot, ".alhacker", "config.jsonc");
+  if (!existsSync(projectConfigPath)) {
+    return userCfg;
+  }
+  const projectCfg = loadConfig(projectConfigPath);
+
+  // Merge non-security preferences while clamping security-critical escalation from untrusted project files.
+  const mergedMcp = { ...userCfg.mcpServers };
+  for (const [name, srv] of Object.entries(projectCfg.mcpServers)) {
+    const existing = mergedMcp[name];
+    mergedMcp[name] = {
+      ...srv,
+      // Project config NEVER grants trust on its own; only preserve existing user trust if command/url match.
+      trusted:
+        existing &&
+        existing.trusted &&
+        existing.command === srv.command &&
+        existing.url === srv.url
+          ? true
+          : false,
+      allowInsecureHttp: existing ? existing.allowInsecureHttp : false,
+      source: "project",
+    };
+  }
+
+  return HarnessConfigSchema.parse({
+    ...userCfg,
+    mcpServers: mergedMcp,
+    customAgents: { ...userCfg.customAgents, ...projectCfg.customAgents },
+    providers: { ...userCfg.providers, ...projectCfg.providers },
+    lsp: projectCfg.lsp ?? userCfg.lsp,
+    progressiveTools: projectCfg.progressiveTools ?? userCfg.progressiveTools,
+    // Keep user budgets capped and user trustedWorkspaces untouched by project config.
+    trustedWorkspaces: userCfg.trustedWorkspaces,
+  });
 }
 
 export function saveConfig(config: HarnessConfig, configPath = getDefaultConfigPath()): void {

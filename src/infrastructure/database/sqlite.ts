@@ -93,6 +93,78 @@ export interface ScheduledTaskRow {
   createdAt: string;
 }
 
+export type TaskLifecycleStatus =
+  | "queued"
+  | "running"
+  | "waiting_dependency"
+  | "waiting_approval"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export interface TaskRow {
+  id: string;
+  sessionId: string;
+  runId?: string;
+  parentTaskId?: string;
+  subagent: string;
+  objective: string;
+  status: TaskLifecycleStatus;
+  dependencies: string[];
+  progress: string;
+  tokensUsed: number;
+  toolsUsed: number;
+  artifactIds: string[];
+  summary?: string;
+  errorMessage?: string;
+  startedAt: string;
+  endedAt?: string;
+}
+
+export interface CheckpointFileEntry {
+  relPath: string;
+  existedBefore: boolean;
+  beforeSha256?: string;
+  beforeContent?: string;
+  afterSha256?: string;
+}
+
+export interface CheckpointRow {
+  id: string;
+  sessionId: string;
+  runId: string;
+  workspaceRoot: string;
+  label: string;
+  files: CheckpointFileEntry[];
+  createdAt: string;
+}
+
+export interface BackgroundProcessRow {
+  id: string;
+  sessionId: string;
+  command: string;
+  cwd: string;
+  pid: number;
+  status: "running" | "exited" | "killed";
+  exitCode?: number;
+  logPath: string;
+  startedAt: string;
+  endedAt?: string;
+}
+
+export interface ScheduleRunRow {
+  id: string;
+  taskId: string;
+  sessionId?: string;
+  status: string;
+  outcome?: string;
+  errorMessage?: string;
+  startedAt: string;
+  endedAt?: string;
+}
+
 interface Migration {
   version: number;
   name: string;
@@ -263,6 +335,73 @@ const MIGRATIONS: Migration[] = [
         last_run_at TEXT,
         last_outcome TEXT,
         created_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 3,
+    name: "tasks_checkpoints_bg_schedules",
+    sql: `
+      CREATE TABLE IF NOT EXISTS tasks (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        run_id TEXT,
+        parent_task_id TEXT,
+        subagent TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        status TEXT NOT NULL,
+        dependencies_json TEXT NOT NULL,
+        progress TEXT NOT NULL,
+        tokens_used INTEGER NOT NULL DEFAULT 0,
+        tools_used INTEGER NOT NULL DEFAULT 0,
+        artifact_ids_json TEXT NOT NULL,
+        summary TEXT,
+        error_message TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id, started_at DESC);
+
+      CREATE TABLE IF NOT EXISTS checkpoints (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        workspace_root TEXT NOT NULL,
+        label TEXT NOT NULL,
+        files_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints(session_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS background_processes (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        command TEXT NOT NULL,
+        cwd TEXT NOT NULL,
+        pid INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        exit_code INTEGER,
+        log_path TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        ended_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS schedule_runs (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        session_id TEXT,
+        status TEXT NOT NULL,
+        outcome TEXT,
+        error_message TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_schedule_runs_task ON schedule_runs(task_id, started_at DESC);
+
+      CREATE TABLE IF NOT EXISTS schedule_leases (
+        task_id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        leased_until TEXT NOT NULL
       );
     `,
   },
@@ -671,6 +810,18 @@ export class HarnessDatabase {
       this.db.run(
         `UPDATE tool_calls
          SET status = 'unknown', ended_at = ?
+         WHERE status = 'running'`,
+        [now],
+      );
+      this.db.run(
+        `UPDATE tasks
+         SET status = 'interrupted', error_message = 'Harness exited before task completion', ended_at = ?
+         WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval')`,
+        [now],
+      );
+      this.db.run(
+        `UPDATE background_processes
+         SET status = 'exited', ended_at = ?
          WHERE status = 'running'`,
         [now],
       );
@@ -1202,7 +1353,275 @@ export class HarnessDatabase {
   }
 
   deleteScheduledTask(taskId: string): boolean {
-    const res = this.db.run("DELETE FROM scheduled_tasks WHERE id = ?", [taskId]);
-    return res.changes > 0;
+    const tx = this.db.transaction(() => {
+      this.db.run("DELETE FROM schedule_leases WHERE task_id = ?", [taskId]);
+      const res = this.db.run("DELETE FROM scheduled_tasks WHERE id = ?", [taskId]);
+      return res.changes > 0;
+    });
+    return tx();
+  }
+
+  getScheduledTask(taskId: string): ScheduledTaskRow | undefined {
+    const r = this.db
+      .query<
+        {
+          id: string;
+          name: string;
+          prompt: string;
+          cron_or_interval: string;
+          timezone: string;
+          workspace_root: string;
+          profile: AgentProfileId;
+          mode: CodingMode;
+          enabled: number;
+          next_run_at: string;
+          last_run_at: string | null;
+          last_outcome: string | null;
+          created_at: string;
+        },
+        [string]
+      >("SELECT * FROM scheduled_tasks WHERE id = ?")
+      .get(taskId);
+    if (!r) return undefined;
+    return {
+      id: r.id,
+      name: r.name,
+      prompt: r.prompt,
+      cronOrInterval: r.cron_or_interval,
+      timezone: r.timezone,
+      workspaceRoot: r.workspace_root,
+      profile: r.profile,
+      mode: r.mode,
+      enabled: r.enabled === 1,
+      nextRunAt: r.next_run_at,
+      lastRunAt: r.last_run_at ?? undefined,
+      lastOutcome: r.last_outcome ?? undefined,
+      createdAt: r.created_at,
+    };
+  }
+
+  claimScheduleLease(taskId: string, ownerId: string, leaseTtlMs: number, nowMs: number): boolean {
+    const nowIso = new Date(nowMs).toISOString();
+    const untilIso = new Date(nowMs + leaseTtlMs).toISOString();
+    const tx = this.db.transaction(() => {
+      this.db.run("DELETE FROM schedule_leases WHERE leased_until <= ?", [nowIso]);
+      const existing = this.db
+        .query<{ owner_id: string }, [string]>("SELECT owner_id FROM schedule_leases WHERE task_id = ?")
+        .get(taskId);
+      if (existing && existing.owner_id !== ownerId) {
+        return false;
+      }
+      this.db.run(
+        "INSERT OR REPLACE INTO schedule_leases (task_id, owner_id, leased_until) VALUES (?, ?, ?)",
+        [taskId, ownerId, untilIso],
+      );
+      return true;
+    });
+    return tx();
+  }
+
+  releaseScheduleLease(taskId: string, ownerId: string): void {
+    this.db.run("DELETE FROM schedule_leases WHERE task_id = ? AND owner_id = ?", [taskId, ownerId]);
+  }
+
+  recordScheduleRun(run: ScheduleRunRow): void {
+    this.db.run(
+      `INSERT OR REPLACE INTO schedule_runs (id, task_id, session_id, status, outcome, error_message, started_at, ended_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        run.id,
+        run.taskId,
+        run.sessionId ?? null,
+        run.status,
+        run.outcome ?? null,
+        run.errorMessage ?? null,
+        run.startedAt,
+        run.endedAt ?? null,
+      ],
+    );
+  }
+
+  listScheduleRuns(taskId?: string, limit = 30): ScheduleRunRow[] {
+    const rows = taskId
+      ? this.db
+          .query<
+            {
+              id: string;
+              task_id: string;
+              session_id: string | null;
+              status: string;
+              outcome: string | null;
+              error_message: string | null;
+              started_at: string;
+              ended_at: string | null;
+            },
+            [string, number]
+          >("SELECT * FROM schedule_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?")
+          .all(taskId, limit)
+      : this.db
+          .query<
+            {
+              id: string;
+              task_id: string;
+              session_id: string | null;
+              status: string;
+              outcome: string | null;
+              error_message: string | null;
+              started_at: string;
+              ended_at: string | null;
+            },
+            [number]
+          >("SELECT * FROM schedule_runs ORDER BY started_at DESC LIMIT ?")
+          .all(limit);
+    return rows.map((r) => ({
+      id: r.id,
+      taskId: r.task_id,
+      sessionId: r.session_id ?? undefined,
+      status: r.status,
+      outcome: r.outcome ?? undefined,
+      errorMessage: r.error_message ?? undefined,
+      startedAt: r.started_at,
+      endedAt: r.ended_at ?? undefined,
+    }));
+  }
+
+  upsertTask(task: TaskRow): void {
+    this.db.run(
+      `INSERT OR REPLACE INTO tasks (
+        id, session_id, run_id, parent_task_id, subagent, objective, status,
+        dependencies_json, progress, tokens_used, tools_used, artifact_ids_json,
+        summary, error_message, started_at, ended_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        task.id,
+        task.sessionId,
+        task.runId ?? null,
+        task.parentTaskId ?? null,
+        task.subagent,
+        task.objective,
+        task.status,
+        JSON.stringify(task.dependencies),
+        task.progress,
+        task.tokensUsed,
+        task.toolsUsed,
+        JSON.stringify(task.artifactIds),
+        task.summary ?? null,
+        task.errorMessage ?? null,
+        task.startedAt,
+        task.endedAt ?? null,
+      ],
+    );
+  }
+
+  listTasks(sessionId?: string): TaskRow[] {
+    const rows = sessionId
+      ? this.db
+          .query<Record<string, unknown>, [string]>(
+            "SELECT * FROM tasks WHERE session_id = ? ORDER BY started_at DESC",
+          )
+          .all(sessionId)
+      : this.db
+          .query<Record<string, unknown>, []>("SELECT * FROM tasks ORDER BY started_at DESC")
+          .all();
+    return rows.map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.session_id),
+      runId: typeof r.run_id === "string" ? r.run_id : undefined,
+      parentTaskId: typeof r.parent_task_id === "string" ? r.parent_task_id : undefined,
+      subagent: String(r.subagent),
+      objective: String(r.objective),
+      status: String(r.status) as TaskLifecycleStatus,
+      dependencies: JSON.parse(String(r.dependencies_json || "[]")) as string[],
+      progress: String(r.progress),
+      tokensUsed: Number(r.tokens_used ?? 0),
+      toolsUsed: Number(r.tools_used ?? 0),
+      artifactIds: JSON.parse(String(r.artifact_ids_json || "[]")) as string[],
+      summary: typeof r.summary === "string" ? r.summary : undefined,
+      errorMessage: typeof r.error_message === "string" ? r.error_message : undefined,
+      startedAt: String(r.started_at),
+      endedAt: typeof r.ended_at === "string" ? r.ended_at : undefined,
+    }));
+  }
+
+  saveCheckpoint(cp: CheckpointRow): void {
+    this.db.run(
+      `INSERT OR REPLACE INTO checkpoints (id, session_id, run_id, workspace_root, label, files_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        cp.id,
+        cp.sessionId,
+        cp.runId,
+        cp.workspaceRoot,
+        cp.label,
+        JSON.stringify(cp.files),
+        cp.createdAt,
+      ],
+    );
+  }
+
+  listCheckpoints(sessionId: string): CheckpointRow[] {
+    const rows = this.db
+      .query<Record<string, unknown>, [string]>(
+        "SELECT * FROM checkpoints WHERE session_id = ? ORDER BY created_at DESC",
+      )
+      .all(sessionId);
+    return rows.map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.session_id),
+      runId: String(r.run_id),
+      workspaceRoot: String(r.workspace_root),
+      label: String(r.label),
+      files: JSON.parse(String(r.files_json || "[]")) as CheckpointFileEntry[],
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  deleteCheckpoint(id: string): void {
+    this.db.run("DELETE FROM checkpoints WHERE id = ?", [id]);
+  }
+
+  upsertBackgroundProcess(proc: BackgroundProcessRow): void {
+    this.db.run(
+      `INSERT OR REPLACE INTO background_processes (id, session_id, command, cwd, pid, status, exit_code, log_path, started_at, ended_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        proc.id,
+        proc.sessionId,
+        proc.command,
+        proc.cwd,
+        proc.pid,
+        proc.status,
+        proc.exitCode ?? null,
+        proc.logPath,
+        proc.startedAt,
+        proc.endedAt ?? null,
+      ],
+    );
+  }
+
+  listBackgroundProcesses(sessionId?: string): BackgroundProcessRow[] {
+    const rows = sessionId
+      ? this.db
+          .query<Record<string, unknown>, [string]>(
+            "SELECT * FROM background_processes WHERE session_id = ? ORDER BY started_at DESC",
+          )
+          .all(sessionId)
+      : this.db
+          .query<Record<string, unknown>, []>(
+            "SELECT * FROM background_processes ORDER BY started_at DESC",
+          )
+          .all();
+    return rows.map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.session_id),
+      command: String(r.command),
+      cwd: String(r.cwd),
+      pid: Number(r.pid),
+      status: String(r.status) as BackgroundProcessRow["status"],
+      exitCode: typeof r.exit_code === "number" ? r.exit_code : undefined,
+      logPath: String(r.log_path),
+      startedAt: String(r.started_at),
+      endedAt: typeof r.ended_at === "string" ? r.ended_at : undefined,
+    }));
   }
 }

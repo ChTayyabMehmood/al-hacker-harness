@@ -1,5 +1,6 @@
 import { createDeepSeek } from "@ai-sdk/deepseek";
-import { APICallError, type ModelMessage, type ToolSet, streamText, tool } from "ai";
+import { APICallError, jsonSchema, type ModelMessage, type ToolSet, streamText, tool } from "ai";
+import type { JSONSchema7 } from "ai";
 import { HarnessError } from "../../shared/errors.ts";
 import type {
   ConnectionValidationResult,
@@ -349,7 +350,9 @@ export class DeepSeekProvider implements ModelProvider {
     for (const spec of request.tools) {
       toolSet[spec.name] = tool({
         description: spec.description,
-        inputSchema: spec.inputSchema,
+        inputSchema: spec.jsonSchema
+          ? jsonSchema(spec.jsonSchema as JSONSchema7)
+          : spec.inputSchema,
       });
     }
 

@@ -9,7 +9,7 @@
 import { HarnessError } from "../../shared/errors.ts";
 import { classifyHttpError, classifyThrownError } from "./errors.ts";
 import { OpenAICompatibleProvider } from "./openai-compatible.ts";
-import { safeParseToolArguments, zodToToolParameters } from "./schema.ts";
+import { resolveToolParameters, safeParseToolArguments } from "./schema.ts";
 import { fetchWithRedirectSafety, parseSseStream, resolveEndpointUrl } from "./sse.ts";
 import type {
   ModelRequest,
@@ -150,7 +150,7 @@ export class OpenAIResponsesProvider extends OpenAICompatibleProvider {
         type: "function",
         name: spec.name,
         description: spec.description,
-        parameters: zodToToolParameters(spec.inputSchema),
+        parameters: resolveToolParameters(spec),
       }));
     }
 

@@ -84,10 +84,34 @@ export type OverlayKind =
   | { kind: "context"; inspection: ContextInspection }
   | { kind: "permissions"; rules: SessionRule[]; selectedIdx: number }
   | { kind: "memory"; memories: MemoryRow[]; selectedIdx: number }
+  | {
+      kind: "tasks";
+      tasks: Array<{
+        id: string;
+        subagent: string;
+        objective: string;
+        status: string;
+        progress: string;
+        tokensUsed: number;
+      }>;
+      selectedIdx: number;
+    }
   | { kind: "doctor"; report: Record<string, unknown> }
   | {
       kind: "mcp";
-      servers: Array<{ name: string; command: string; trusted: boolean; connected: boolean }>;
+      servers: Array<{
+        name: string;
+        transport: string;
+        target: string;
+        trusted: boolean;
+        enabled: boolean;
+        connected: boolean;
+        state: string;
+        tools: string[];
+        lastError?: string;
+      }>;
+      selectedIdx: number;
+      message?: string;
     }
   | { kind: "palette"; query: string; selectedIdx: number }
   | { kind: "help" };
@@ -746,21 +770,73 @@ export function OverlayHost({
         </box>
       )}
 
+      {overlay.kind === "tasks" && (
+        <box style={{ flexDirection: "column" }}>
+          <text style={{ fg: theme.text.secondary }}>/tasks</text>
+          {overlay.tasks.length === 0 ? (
+            <text style={{ fg: theme.text.secondary }}>No delegated subagent tasks in session.</text>
+          ) : (
+            overlay.tasks.slice(0, 10).map((t, idx) => {
+              const focused = idx === overlay.selectedIdx;
+              return (
+                <text key={t.id}>
+                  <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                    {focused ? `${glyphs.prompt} ` : "  "}
+                  </span>
+                  <span style={{ fg: theme.text.primary }}>{t.subagent.padEnd(10)}</span>
+                  <span style={{ fg: theme.status.warning }}>{t.status.padEnd(12)}</span>
+                  <span style={{ fg: theme.text.secondary }}>
+                    {`${t.objective.slice(0, 32)} (${t.tokensUsed}t)`}
+                  </span>
+                </text>
+              );
+            })
+          )}
+          <text style={{ fg: theme.text.secondary, marginTop: 1 }}>↑↓ select · Esc close</text>
+        </box>
+      )}
+
       {overlay.kind === "mcp" && (
         <box style={{ flexDirection: "column" }}>
           <text style={{ fg: theme.text.secondary }}>/mcp</text>
           {overlay.servers.length === 0 ? (
             <text style={{ fg: theme.text.secondary }}>
-              No MCP servers configured. Add entries under mcpServers in config.jsonc.
+              No MCP servers configured. Add entries via `alhacker mcp add` or config.jsonc.
             </text>
           ) : (
-            overlay.servers.map((s) => (
-              <text key={s.name} style={{ fg: theme.text.primary }}>
-                {`${s.name.padEnd(16)} ${s.connected ? "connected" : "idle"} (${s.trusted ? "trusted" : "untrusted"})`}
-              </text>
-            ))
+            overlay.servers.map((s, idx) => {
+              const focused = idx === overlay.selectedIdx;
+              const stateColor =
+                s.state === "connected"
+                  ? theme.status.success
+                  : s.state === "failed" || s.state === "auth_required"
+                    ? theme.status.error
+                    : theme.status.warning;
+              return (
+                <box key={s.name} style={{ flexDirection: "column" }}>
+                  <text>
+                    <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                      {focused ? `${glyphs.prompt} ` : "  "}
+                    </span>
+                    <span style={{ fg: theme.text.primary }}>{s.name.padEnd(16)}</span>
+                    <span style={{ fg: stateColor }}>{s.state.padEnd(14)}</span>
+                    <span style={{ fg: theme.text.secondary }}>
+                      {`${s.transport} · ${s.trusted ? "trusted" : "untrusted"} · ${s.tools.length} tools`}
+                    </span>
+                  </text>
+                  {focused && s.lastError && (
+                    <text style={{ fg: theme.status.error }}>{`    ${s.lastError.slice(0, 68)}`}</text>
+                  )}
+                </box>
+              );
+            })
           )}
-          <text style={{ fg: theme.text.secondary, marginTop: 1 }}>Esc close</text>
+          {overlay.message && (
+            <text style={{ fg: theme.brand.accent, marginTop: 1 }}>{overlay.message}</text>
+          )}
+          <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
+            ↑↓ select · c/Enter connect · d disconnect · r refresh · e toggle enable · Esc close
+          </text>
         </box>
       )}
 

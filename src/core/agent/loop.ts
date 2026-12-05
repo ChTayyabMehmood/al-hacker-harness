@@ -14,6 +14,7 @@ import type {
 import { UsageTracker, estimateTokenCount } from "../telemetry/usage.ts";
 import type { ArtifactStoreRef } from "../tools/types.ts";
 import type { DispatchedToolOutcome, ToolExecutor, ToolRegistry } from "../tools/registry.ts";
+import { SharedBudgetLedger } from "./budgets.ts";
 import { getAgentProfile } from "./profiles.ts";
 import { RunStateController } from "./state.ts";
 import { sanitizeMessagesForProvider } from "../context/sanitize.ts";
@@ -37,6 +38,9 @@ export interface RunExecutionParams {
   artifacts?: ArtifactStoreRef;
   approvalHandler?: ApprovalHandler;
   signal: AbortSignal;
+  depth?: number;
+  budgetLedger?: SharedBudgetLedger;
+  parentTaskId?: string;
   buildSystemContext?: (params: {
     sessionId: string;
     workspaceRoot: string;
@@ -68,6 +72,7 @@ export interface RunResult {
   elapsedMs: number;
   steps: number;
   usage: UsageSnapshot;
+  verifiedWithCommands?: string[];
   errorCode?: string;
   errorMessage?: string;
   pendingApprovalId?: string;
@@ -93,7 +98,10 @@ async function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
 export async function executeAgentRun(params: RunExecutionParams): Promise<RunResult> {
   const startedAtMs = Date.now();
   const state = new RunStateController(params.sessionId, params.runId, params.events);
+  const budgetLedger = params.budgetLedger ?? new SharedBudgetLedger(params.budgets);
+  const currentDepth = params.depth ?? 0;
   const changedFilesSet = new Set<string>();
+  const verificationCommandsRan: string[] = [];
   let stepsExecuted = 0;
   let lastTextResponse = "";
 
@@ -192,6 +200,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       outcome,
       summary: sanitizedSummary,
       changedFiles,
+      verifiedWithCommands: verificationCommandsRan,
       elapsedMs,
       steps: stepsExecuted,
       usage,
@@ -259,6 +268,14 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
     while (true) {
       if (params.signal.aborted) {
         return finalize("cancelled", "Task cancelled by user");
+      }
+
+      const sharedExhausted = budgetLedger.exhaustedReason();
+      if (sharedExhausted) {
+        return finalize("partial_limit", sharedExhausted, {
+          errorCode: "BUDGET_EXCEEDED",
+          errorMessage: sharedExhausted,
+        });
       }
 
       const elapsedSoFar = Date.now() - startedAtMs;
@@ -433,6 +450,8 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
               });
             } else if (ev.type === "step-finish") {
               finishReason = ev.finishReason;
+              const prevTokens = usageTracker.getTotalTokens();
+              const prevCost = usageTracker.getEstimatedCostUsd() ?? 0;
               if (ev.usage) {
                 usageTracker.recordStep(ev.usage);
               } else {
@@ -447,6 +466,13 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
                   source: "estimated",
                 });
               }
+              const nextTokens = usageTracker.getTotalTokens();
+              const nextCost = usageTracker.getEstimatedCostUsd() ?? 0;
+              budgetLedger.recordUsageDelta({
+                steps: 1,
+                tokens: Math.max(0, nextTokens - prevTokens),
+                costUsd: Math.max(0, nextCost - prevCost),
+              });
               params.events.emit(
                 "usage.updated",
                 params.sessionId,
@@ -607,6 +633,9 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           defaultTimeoutMs: params.budgets.defaultToolTimeoutMs,
           knownSecrets: params.knownSecrets,
           artifacts: params.artifacts,
+          depth: currentDepth,
+          budgetLedger,
+          parentTaskId: params.parentTaskId,
           approvalHandler: params.approvalHandler
             ? async (record, sig) => {
                 const handler = params.approvalHandler;
@@ -646,6 +675,14 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           for (const f of outcome.result.changedFiles) {
             changedFilesSet.add(f);
           }
+        }
+        if (
+          outcome.ok &&
+          tc.toolName === "shell" &&
+          typeof tc.input.command === "string" &&
+          outcome.result?.exitCode === 0
+        ) {
+          verificationCommandsRan.push(tc.input.command);
         }
         return outcome;
       };

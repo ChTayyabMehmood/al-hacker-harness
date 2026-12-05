@@ -96,6 +96,7 @@ export interface ProviderToolSpec {
   name: string;
   description: string;
   inputSchema: z.ZodType;
+  jsonSchema?: Record<string, unknown>;
 }
 
 export interface ModelRequest {

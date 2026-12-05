@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   type AgentProfileId,
   type CodingMode,
@@ -22,27 +22,32 @@ import {
 import { createLogger, type AppLogger } from "../infrastructure/logging/logger.ts";
 import { HarnessError } from "../shared/errors.ts";
 import { executeAgentRun, type RunResult } from "./agent/loop.ts";
+import { ContextAssembler, type ContextInspection } from "./context/assembler.ts";
+import { compactSessionContext, type CompactionResult } from "./context/compactor.ts";
 import { RuntimeEventDispatcher, type RuntimeEventListener } from "./events/dispatcher.ts";
 import type { RuntimeEvent, RunState } from "./events/types.ts";
+import { MemoryManager } from "./memory/manager.ts";
 import { PermissionEngine, type SessionRule } from "./permissions/engine.ts";
 import type { ApprovalHandler, ApprovalRecord } from "./permissions/types.ts";
 import { DeepSeekProvider } from "./providers/deepseek.ts";
 import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registry.ts";
 import type { ModelInfo, ModelProvider } from "./providers/types.ts";
-import { echoTool } from "./tools/builtin/echo.ts";
-import { lsTool } from "./tools/builtin/ls.ts";
-import { globTool } from "./tools/builtin/glob.ts";
-import { readTool } from "./tools/builtin/read.ts";
-import { grepTool } from "./tools/builtin/grep.ts";
-import { writeTool } from "./tools/builtin/write.ts";
-import { editTool } from "./tools/builtin/edit.ts";
-import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
-import { shellTool } from "./tools/builtin/shell.ts";
-import { gitDiffTool, gitStatusTool } from "./tools/builtin/git.ts";
-import { todoTool } from "./tools/builtin/todo.ts";
-import { askUserTool } from "./tools/builtin/ask-user.ts";
-import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
+import { SkillEngine, type SkillEntry } from "./skills/engine.ts";
 import { LocalArtifactStore } from "./telemetry/artifacts.ts";
+import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
+import { askUserTool } from "./tools/builtin/ask-user.ts";
+import { echoTool } from "./tools/builtin/echo.ts";
+import { editTool } from "./tools/builtin/edit.ts";
+import { gitDiffTool, gitStatusTool } from "./tools/builtin/git.ts";
+import { globTool } from "./tools/builtin/glob.ts";
+import { grepTool } from "./tools/builtin/grep.ts";
+import { lsTool } from "./tools/builtin/ls.ts";
+import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
+import { readTool } from "./tools/builtin/read.ts";
+import { shellTool } from "./tools/builtin/shell.ts";
+import { createSkillTool } from "./tools/builtin/skill.ts";
+import { todoTool } from "./tools/builtin/todo.ts";
+import { writeTool } from "./tools/builtin/write.ts";
 import { ToolExecutor, ToolRegistry } from "./tools/registry.ts";
 import type { ArtifactStoreRef, ToolDefinition } from "./tools/types.ts";
 
@@ -50,6 +55,7 @@ export interface HarnessRuntimeOptions {
   dbPath?: string;
   configPath?: string;
   artifactDir?: string;
+  skillRoots?: Array<{ path: string; trusted: boolean }>;
   config?: HarnessConfig;
   credentials?: CredentialStore;
   logger?: AppLogger;
@@ -97,6 +103,9 @@ export class HarnessRuntime {
   public readonly executor: ToolExecutor;
   public readonly logger: AppLogger;
   public readonly artifactStore: LocalArtifactStore;
+  public readonly skills: SkillEngine;
+  public readonly memory: MemoryManager;
+  public readonly context: ContextAssembler;
   public artifacts?: ArtifactStoreRef;
   private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
   private readonly activeRunsById = new Map<string, ActiveRunEntry>();
@@ -117,6 +126,14 @@ export class HarnessRuntime {
     this.executor = new ToolExecutor(this.tools, this.permissions, this.events);
     this.artifactStore = new LocalArtifactStore(this.db, { baseDir: options.artifactDir });
     this.artifacts = options.artifacts;
+
+    const defaultSkillRoots = options.skillRoots ?? [
+      { path: resolve(process.cwd(), "skills"), trusted: true },
+      { path: join(getDefaultDataDir(), "skills"), trusted: false },
+    ];
+    this.skills = new SkillEngine({ roots: defaultSkillRoots });
+    this.memory = new MemoryManager(this.db);
+    this.context = new ContextAssembler(this.db, this.skills, this.memory);
 
     if (options.providers && options.providers.length > 0) {
       for (const p of options.providers) {
@@ -146,6 +163,7 @@ export class HarnessRuntime {
       this.tools.register(gitDiffTool);
       this.tools.register(todoTool);
       this.tools.register(askUserTool);
+      this.tools.register(createSkillTool(this.skills));
       this.tools.register(createReadArtifactTool(this.artifactStore));
     }
   }
@@ -233,6 +251,7 @@ export class HarnessRuntime {
       throw new HarnessError("CONFLICT", "Cannot delete a session while a run is active");
     }
     this.permissions.clearSessionRules(sessionId);
+    this.artifactStore.deleteSessionArtifacts(sessionId);
     return this.db.deleteSession(sessionId);
   }
 
@@ -300,8 +319,22 @@ export class HarnessRuntime {
         artifacts: runArtifacts,
         approvalHandler,
         signal: controller.signal,
-        buildSystemContext: options.buildSystemContext,
-        maybeCompactContext: options.maybeCompactContext,
+        buildSystemContext:
+          options.buildSystemContext ?? ((ctxParams) => this.context.buildSystemContext(ctxParams)),
+        maybeCompactContext:
+          options.maybeCompactContext ??
+          (async (cmpParams) => {
+            const cmp = await compactSessionContext({
+              sessionId: cmpParams.sessionId,
+              runId: cmpParams.runId,
+              db: this.db,
+              events: this.events,
+              provider: cmpParams.provider,
+              modelId: cmpParams.modelId,
+              signal: cmpParams.signal,
+            });
+            return cmp.compacted;
+          }),
         onAskUser: options.onAskUser,
       });
 
@@ -403,6 +436,37 @@ export class HarnessRuntime {
 
   getUsage(sessionId: string) {
     return this.db.getSessionUsageTotals(sessionId);
+  }
+
+  listSkills(sessionId?: string, profile?: AgentProfileId): SkillEntry[] {
+    return this.skills.list(sessionId, profile);
+  }
+
+  inspectContext(sessionId: string, contextWindowTokens: number | null = null): ContextInspection {
+    return this.context.inspectContext({
+      sessionId,
+      contextWindowTokens,
+      outputReserveTokens: this.config.budgets.outputReserveTokens,
+    });
+  }
+
+  async compactSession(
+    sessionId: string,
+    options?: { signal?: AbortSignal; keepRecentCount?: number },
+  ): Promise<CompactionResult> {
+    const session = this.resumeSession(sessionId);
+    const provider = this.providers.has(session.providerId)
+      ? this.providers.get(session.providerId)
+      : undefined;
+    return compactSessionContext({
+      sessionId: session.id,
+      db: this.db,
+      events: this.events,
+      provider,
+      modelId: session.modelId,
+      signal: options?.signal ?? new AbortController().signal,
+      keepRecentCount: options?.keepRecentCount,
+    });
   }
 
   listMemories(options: {

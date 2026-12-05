@@ -38,6 +38,18 @@ export { ScriptedMockProvider, type ScriptedMockStep } from "./core/providers/mo
 export { DeepSeekProvider } from "./core/providers/deepseek.ts";
 export type { RunResult } from "./core/agent/loop.ts";
 export type { ToolDefinition, ToolContext, ToolExecutionResult } from "./core/tools/types.ts";
+export { SkillEngine, type SkillEntry, type SkillStatus } from "./core/skills/engine.ts";
+export { MemoryManager } from "./core/memory/manager.ts";
+export {
+  ContextAssembler,
+  discoverAgentsMd,
+  type ContextInspection,
+} from "./core/context/assembler.ts";
+export {
+  compactSessionContext,
+  findSafeCompactionCutoff,
+  type CompactionResult,
+} from "./core/context/compactor.ts";
 export type {
   ApprovalRecord,
   ApprovalHandler,

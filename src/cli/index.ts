@@ -1,6 +1,9 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
+import { resolve } from "node:path";
+import { SkillEngine } from "../core/skills/engine.ts";
 import { HarnessRuntime } from "../core/runtime.ts";
+import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
 import { HARNESS_CLI_NAME, HARNESS_VERSION } from "../shared/version.ts";
 import { runDoctorCommand } from "./commands/doctor.ts";
 import { executeHeadlessRun } from "./commands/run.ts";
@@ -41,11 +44,12 @@ const sessionsCmd = program.command("sessions").description("Manage persisted se
 sessionsCmd
   .command("list")
   .description("List stored sessions")
+  .option("--query <text>", "Filter sessions by title or content")
   .option("--json", "Emit JSON")
-  .action((opts: { json?: boolean }) => {
+  .action((opts: { query?: string; json?: boolean }) => {
     const rt = new HarnessRuntime();
     try {
-      const list = rt.listSessions();
+      const list = rt.listSessions(opts.query);
       if (opts.json) {
         process.stdout.write(`${JSON.stringify(list)}\n`);
       } else if (list.length === 0) {
@@ -57,6 +61,75 @@ sessionsCmd
       }
     } finally {
       rt.close();
+    }
+  });
+
+sessionsCmd
+  .command("rename")
+  .description("Rename a session")
+  .argument("<sessionId>", "Session ID")
+  .argument("<title>", "New session title")
+  .action((sessionId: string, title: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const ok = rt.renameSession(sessionId, title);
+      if (!ok) {
+        process.stderr.write(`Session not found: ${sessionId}\n`);
+        process.exitCode = 1;
+      } else {
+        process.stdout.write(`Renamed ${sessionId} -> ${title}\n`);
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+sessionsCmd
+  .command("delete")
+  .description("Delete a session and its artifacts")
+  .argument("<sessionId>", "Session ID")
+  .option("--yes", "Confirm deletion")
+  .action((sessionId: string, opts: { yes?: boolean }) => {
+    if (!opts.yes) {
+      process.stderr.write("Refusing to delete session without --yes confirmation.\n");
+      process.exitCode = 2;
+      return;
+    }
+    const rt = new HarnessRuntime();
+    try {
+      const ok = rt.deleteSession(sessionId);
+      if (!ok) {
+        process.stderr.write(`Session not found: ${sessionId}\n`);
+        process.exitCode = 1;
+      } else {
+        process.stdout.write(`Deleted ${sessionId}\n`);
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+const skillsCmd = program.command("skills").description("Inspect runtime skills");
+skillsCmd
+  .command("list")
+  .description("List discovered skills")
+  .option("--json", "Emit JSON")
+  .action((opts: { json?: boolean }) => {
+    const engine = new SkillEngine({
+      roots: [
+        { path: resolve(process.cwd(), "skills"), trusted: true },
+        { path: resolve(getDefaultDataDir(), "skills"), trusted: false },
+      ],
+    });
+    const list = engine.list();
+    if (opts.json) {
+      process.stdout.write(`${JSON.stringify(list)}\n`);
+    } else if (list.length === 0) {
+      process.stdout.write("No skills found.\n");
+    } else {
+      for (const sk of list) {
+        process.stdout.write(`${sk.id}  [${sk.status}]  ${sk.description}\n`);
+      }
     }
   });
 

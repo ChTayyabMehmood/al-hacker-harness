@@ -2,17 +2,19 @@
 
 ## Unreleased
 
+### Phase 3 — Sessions, Context, and Skills (v0.3 coding beta)
+- Added `ContextAssembler` with scoped `AGENTS.md` discovery, deterministic prefix ordering, and `/context` inspection.
+- Added safe `compactSessionContext` and `findSafeCompactionCutoff` preserving tool-call/result pairs, original transcript rows, and safe failure fallback.
+- Added `SkillEngine` and `skill` tool with progressive `SKILL.md` loading, path-contained `references/`, and 8 initial runtime skills under `skills/`.
+- Added `MemoryManager` backed by SQLite FTS5 with project/user scope isolation, secret rejection, and safe FTS query tokenization.
+- Added `alhacker sessions search|rename|delete` and `alhacker skills list`.
+
 ### Phase 2 — Safe Coding Tools (v0.2 coding alpha)
-- Added `glob`, `read`, `grep` (ripgrep + TypeScript fallback), atomic `write`, exact-match `edit`, and multi-file `apply_patch` with rollback.
-- Added `shell` subprocess adapter with restricted secret-stripped environment, command risk classification, timeout, cancellation, and POSIX process-group tree cleanup.
-- Added `git_status`, `git_diff`, `todo`, `ask_user`, and `read_artifact` backed by `LocalArtifactStore`.
-- Enforced Coding vs Personal profile tool isolation, multi-path patch boundary validation, and secret redaction on tool targets.
-- Added adversarial security suite (`SEC01–SEC06`) and real TypeScript/Git coding E2E suite (`COD01–COD04`, `CTX03`).
+- Added `glob`, `read`, `grep`, `write`, `edit`, `apply_patch`, `shell`, `git_status`, `git_diff`, `todo`, `ask_user`, and `read_artifact`.
+- Added security (`SEC01–SEC06`) and coding workflow E2E (`COD01–COD04`, `CTX03`) test suites.
 
 ### Phase 1 — Core Runtime (v0.1 candidate)
-- Added typed `RuntimeEventDispatcher`, `RunStateController`, `UsageTracker`, and `HarnessRuntime` public facade.
-- Added `ScriptedMockProvider` and `DeepSeekProvider`.
-- Added `HarnessDatabase` (`bun:sqlite` WAL + FTS5) and headless `alhacker run` / `alhacker doctor`.
+- Added typed runtime event dispatcher, run state controller, `ScriptedMockProvider`, `DeepSeekProvider`, SQLite persistence, and headless CLI.
 
 ### Phase 0 — Foundation and Compatibility
 - Initialized strict TypeScript + Bun 1.4.5 project, Biome 2.6.10, CI workflow, `AGENTS.md`, ADRs, and development skills.

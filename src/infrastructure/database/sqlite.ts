@@ -272,6 +272,12 @@ export function getDefaultDbPath(): string {
   return join(getDefaultDataDir(), "alhacker.sqlite");
 }
 
+function toSafeFtsQuery(raw: string): string {
+  const tokens = raw.match(/[A-Za-z0-9_]{2,}/g) ?? [];
+  const unique = [...new Set(tokens.map((t) => t.toLowerCase()))].slice(0, 8);
+  return unique.map((t) => `"${t}"`).join(" OR ");
+}
+
 export class HarnessDatabase {
   public readonly db: Database;
   public readonly path: string;
@@ -427,31 +433,47 @@ export class HarnessDatabase {
   searchSessions(queryText: string, limit = 25): SessionRecord[] {
     const trimmed = queryText.trim();
     if (!trimmed) return this.listSessions(limit);
-    const safeQuery = trimmed.replace(/["'*]/g, " ").trim();
-    if (!safeQuery) return this.listSessions(limit);
-    const rows = this.db
-      .query<
-        {
-          id: string;
-          title: string;
-          workspace_root: string;
-          profile: AgentProfileId;
-          mode: CodingMode;
-          provider_id: string;
-          model_id: string;
-          created_at: string;
-          updated_at: string;
-        },
-        [string, string, number]
-      >(
-        `SELECT s.* FROM sessions s
-         LEFT JOIN session_fts f ON s.id = f.session_id
-         WHERE s.title LIKE ? OR session_fts MATCH ?
-         GROUP BY s.id
-         ORDER BY s.updated_at DESC
-         LIMIT ?`,
-      )
-      .all(`%${trimmed}%`, safeQuery, limit);
+    const safeQuery = toSafeFtsQuery(trimmed);
+    const rows = safeQuery
+      ? this.db
+          .query<
+            {
+              id: string;
+              title: string;
+              workspace_root: string;
+              profile: AgentProfileId;
+              mode: CodingMode;
+              provider_id: string;
+              model_id: string;
+              created_at: string;
+              updated_at: string;
+            },
+            [string, string, number]
+          >(
+            `SELECT s.* FROM sessions s
+             LEFT JOIN session_fts f ON s.id = f.session_id
+             WHERE s.title LIKE ? OR session_fts MATCH ?
+             GROUP BY s.id
+             ORDER BY s.updated_at DESC
+             LIMIT ?`,
+          )
+          .all(`%${trimmed}%`, safeQuery, limit)
+      : this.db
+          .query<
+            {
+              id: string;
+              title: string;
+              workspace_root: string;
+              profile: AgentProfileId;
+              mode: CodingMode;
+              provider_id: string;
+              model_id: string;
+              created_at: string;
+              updated_at: string;
+            },
+            [string, number]
+          >("SELECT * FROM sessions WHERE title LIKE ? ORDER BY updated_at DESC LIMIT ?")
+          .all(`%${trimmed}%`, limit);
     return rows.map((row) => ({
       id: row.id,
       title: row.title,
@@ -1044,7 +1066,10 @@ export class HarnessDatabase {
     limit?: number;
   }): MemoryRow[] {
     const limit = options.limit ?? 20;
-    const cleanQuery = options.query?.replace(/["'*]/g, " ").trim() ?? "";
+    const cleanQuery = options.query ? toSafeFtsQuery(options.query) : "";
+    if (options.query && !cleanQuery) {
+      return [];
+    }
 
     const rows = cleanQuery
       ? this.db

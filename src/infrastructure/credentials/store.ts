@@ -12,19 +12,46 @@ export interface CredentialStatus {
 }
 
 export interface CredentialStore {
-  getApiKey(providerId: string): string | undefined;
+  getApiKey(providerId: string, preferredEnvVars?: readonly string[]): string | undefined;
   setApiKey(providerId: string, apiKey: string): void;
   deleteApiKey(providerId: string): boolean;
-  getStatus(providerId: string): CredentialStatus;
-  getKnownSecrets(): string[];
+  getStatus(providerId: string, preferredEnvVars?: readonly string[]): CredentialStatus;
+  getKnownSecrets(extraEnvVars?: readonly string[]): string[];
 }
 
-const PROVIDER_ENV_VARS: Record<string, string> = {
-  deepseek: "DEEPSEEK_API_KEY",
-  openai: "OPENAI_API_KEY",
-  anthropic: "ANTHROPIC_API_KEY",
-  openrouter: "OPENROUTER_API_KEY",
+export const PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
+  deepseek: ["DEEPSEEK_API_KEY"],
+  openai: ["OPENAI_API_KEY"],
+  anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"],
+  gemini: ["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  openrouter: ["OPENROUTER_API_KEY"],
+  groq: ["GROQ_API_KEY"],
+  xai: ["XAI_API_KEY"],
+  mistral: ["MISTRAL_API_KEY"],
+  together: ["TOGETHER_API_KEY"],
+  fireworks: ["FIREWORKS_API_KEY"],
+  cerebras: ["CEREBRAS_API_KEY"],
+  nvidia: ["NVIDIA_API_KEY"],
+  alibaba: ["DASHSCOPE_API_KEY"],
+  moonshot: ["MOONSHOT_API_KEY", "KIMI_API_KEY"],
+  zhipu: ["ZHIPU_API_KEY", "ZAI_API_KEY"],
+  huggingface: ["HF_TOKEN", "HUGGINGFACE_HUB_TOKEN"],
+  ollama: ["OLLAMA_API_KEY"],
+  lmstudio: ["LMSTUDIO_API_KEY"],
+  llamacpp: ["LLAMACPP_API_KEY"],
+  vllm: ["VLLM_API_KEY"],
+  "azure-openai": ["AZURE_OPENAI_API_KEY"],
 };
+
+function resolveCandidateEnvVars(
+  providerId: string,
+  preferredEnvVars?: readonly string[],
+): string[] {
+  const normalized = providerId.replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase();
+  const defaults = PROVIDER_ENV_VARS[providerId] ?? [`${normalized}_API_KEY`];
+  const merged = [...(preferredEnvVars ?? []), ...defaults];
+  return Array.from(new Set(merged.filter((v) => v.trim().length > 0)));
+}
 
 export function getDefaultDataDir(): string {
   const override = process.env.ALHACKER_DATA_DIR;
@@ -83,11 +110,13 @@ export class LocalCredentialStore implements CredentialStore {
     }
   }
 
-  getApiKey(providerId: string): string | undefined {
-    const envVar = PROVIDER_ENV_VARS[providerId] ?? `${providerId.toUpperCase()}_API_KEY`;
-    const fromEnv = this.env[envVar]?.trim();
-    if (fromEnv && fromEnv.length > 0) {
-      return fromEnv;
+  getApiKey(providerId: string, preferredEnvVars?: readonly string[]): string | undefined {
+    const candidates = resolveCandidateEnvVars(providerId, preferredEnvVars);
+    for (const envVar of candidates) {
+      const fromEnv = this.env[envVar]?.trim();
+      if (fromEnv && fromEnv.length > 0) {
+        return fromEnv;
+      }
     }
     const stored = this.readStore()[providerId]?.trim();
     return stored && stored.length > 0 ? stored : undefined;
@@ -113,17 +142,20 @@ export class LocalCredentialStore implements CredentialStore {
     return true;
   }
 
-  getStatus(providerId: string): CredentialStatus {
-    const envVar = PROVIDER_ENV_VARS[providerId] ?? `${providerId.toUpperCase()}_API_KEY`;
-    const fromEnv = this.env[envVar]?.trim();
-    if (fromEnv && fromEnv.length > 0) {
-      return {
-        providerId,
-        configured: true,
-        source: "env",
-        maskedValue: maskApiKey(fromEnv),
-        envVarName: envVar,
-      };
+  getStatus(providerId: string, preferredEnvVars?: readonly string[]): CredentialStatus {
+    const candidates = resolveCandidateEnvVars(providerId, preferredEnvVars);
+    const primaryEnvVar = candidates[0] ?? `${providerId.toUpperCase()}_API_KEY`;
+    for (const envVar of candidates) {
+      const fromEnv = this.env[envVar]?.trim();
+      if (fromEnv && fromEnv.length > 0) {
+        return {
+          providerId,
+          configured: true,
+          source: "env",
+          maskedValue: maskApiKey(fromEnv),
+          envVarName: envVar,
+        };
+      }
     }
     const stored = this.readStore()[providerId]?.trim();
     if (stored && stored.length > 0) {
@@ -132,20 +164,24 @@ export class LocalCredentialStore implements CredentialStore {
         configured: true,
         source: "file",
         maskedValue: maskApiKey(stored),
-        envVarName: envVar,
+        envVarName: primaryEnvVar,
       };
     }
     return {
       providerId,
       configured: false,
       source: "none",
-      envVarName: envVar,
+      envVarName: primaryEnvVar,
     };
   }
 
-  getKnownSecrets(): string[] {
+  getKnownSecrets(extraEnvVars?: readonly string[]): string[] {
     const secrets: string[] = [];
-    for (const envVar of Object.values(PROVIDER_ENV_VARS)) {
+    const envNames = new Set<string>(Object.values(PROVIDER_ENV_VARS).flat());
+    for (const extra of extraEnvVars ?? []) {
+      envNames.add(extra);
+    }
+    for (const envVar of envNames) {
       const val = this.env[envVar]?.trim();
       if (val && val.length >= 6) {
         secrets.push(val);

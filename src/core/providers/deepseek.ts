@@ -2,6 +2,7 @@ import { createDeepSeek } from "@ai-sdk/deepseek";
 import { APICallError, type ModelMessage, type ToolSet, streamText, tool } from "ai";
 import { HarnessError } from "../../shared/errors.ts";
 import type {
+  ConnectionValidationResult,
   ModelInfo,
   ModelProvider,
   ModelRequest,
@@ -196,8 +197,12 @@ function toAiSdkMessages(messages: NormalizedMessage[]): ModelMessage[] {
 export class DeepSeekProvider implements ModelProvider {
   public readonly id = "deepseek";
   public readonly displayName = "DeepSeek";
+  public readonly protocol = "deepseek" as const;
+  public readonly category = "core" as const;
+  public readonly isLocal = false;
+  public readonly authMethod = "api-key" as const;
+  public readonly baseUrl: string;
   private readonly getApiKey: () => string | undefined;
-  private readonly baseUrl: string;
   private readonly customFetch?: typeof fetch;
   private readonly inactivityTimeoutMs: number;
 
@@ -257,12 +262,11 @@ export class DeepSeekProvider implements ModelProvider {
     }
   }
 
-  async validateConnection(
-    signal?: AbortSignal,
-  ): Promise<{ ok: boolean; message: string; models?: ModelInfo[] }> {
+  async validateConnection(signal?: AbortSignal): Promise<ConnectionValidationResult> {
+    const startedAt = Date.now();
     const apiKey = this.getApiKey();
     if (!apiKey) {
-      return { ok: false, message: "Missing DEEPSEEK_API_KEY" };
+      return { ok: false, status: "not_configured", message: "Missing DEEPSEEK_API_KEY" };
     }
     try {
       const fetchFn = this.customFetch ?? fetch;
@@ -270,17 +274,60 @@ export class DeepSeekProvider implements ModelProvider {
         headers: { Authorization: `Bearer ${apiKey}` },
         signal,
       });
+      const latencyMs = Date.now() - startedAt;
       if (res.status === 401 || res.status === 403) {
-        return { ok: false, message: `Invalid DeepSeek API key (HTTP ${res.status})` };
+        return {
+          ok: false,
+          status: "auth_failed",
+          httpStatus: res.status,
+          latencyMs,
+          message: `Invalid DeepSeek API key (HTTP ${res.status})`,
+        };
+      }
+      if (res.status === 402) {
+        return {
+          ok: false,
+          status: "insufficient_credits",
+          httpStatus: res.status,
+          latencyMs,
+          message: "DeepSeek account has insufficient credits (HTTP 402)",
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          status: "rate_limited",
+          httpStatus: res.status,
+          latencyMs,
+          message: "DeepSeek rate limit exceeded (HTTP 429)",
+        };
       }
       if (!res.ok) {
-        return { ok: false, message: `Connection failed (HTTP ${res.status})` };
+        return {
+          ok: false,
+          status: "unreachable",
+          httpStatus: res.status,
+          latencyMs,
+          message: `Connection failed (HTTP ${res.status})`,
+        };
       }
       const models = await this.listModels();
-      return { ok: true, message: `Connected (${models.length} models)`, models };
+      return {
+        ok: true,
+        status: "discovery_verified",
+        httpStatus: res.status,
+        latencyMs,
+        message: `Connected (${models.length} models)`,
+        models,
+      };
     } catch (err) {
       const normalized = normalizeProviderError(err);
-      return { ok: false, message: normalized.message };
+      return {
+        ok: false,
+        status: "unreachable",
+        latencyMs: Date.now() - startedAt,
+        message: normalized.message,
+      };
     }
   }
 

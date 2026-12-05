@@ -28,14 +28,32 @@ export type {
 export type {
   ModelProvider,
   ModelInfo,
+  ModelCapabilities,
   ModelRequest,
   ProviderStreamEvent,
   ProviderFinishReason,
   NormalizedMessage,
   NormalizedMessagePart,
+  ConnectionValidationResult,
+  ConnectionVerificationState,
 } from "./core/providers/types.ts";
 export { ScriptedMockProvider, type ScriptedMockStep } from "./core/providers/mock.ts";
 export { DeepSeekProvider } from "./core/providers/deepseek.ts";
+export { OpenAICompatibleProvider } from "./core/providers/openai-compatible.ts";
+export { OpenAIResponsesProvider } from "./core/providers/openai-responses.ts";
+export { AnthropicProvider } from "./core/providers/anthropic.ts";
+export { GeminiProvider } from "./core/providers/gemini.ts";
+export {
+  OllamaProvider,
+  LmStudioProvider,
+  LlamaCppProvider,
+  VllmProvider,
+} from "./core/providers/local.ts";
+export {
+  PROVIDER_PRESETS,
+  getProviderPreset,
+  buildDefaultProviders,
+} from "./core/providers/presets.ts";
 export type { RunResult } from "./core/agent/loop.ts";
 export type { ToolDefinition, ToolContext, ToolExecutionResult } from "./core/tools/types.ts";
 export { SkillEngine, type SkillEntry, type SkillStatus } from "./core/skills/engine.ts";

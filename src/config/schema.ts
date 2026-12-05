@@ -26,6 +26,51 @@ export const ExecutionBudgetsSchema = z.object({
   outputReserveTokens: z.number().int().min(512).max(32_768).default(4096),
 });
 
+export const ProviderProtocolSchema = z.enum([
+  "openai-compatible",
+  "openai-responses",
+  "anthropic-messages",
+  "gemini",
+  "deepseek",
+]);
+export type ProviderProtocolConfig = z.infer<typeof ProviderProtocolSchema>;
+
+export const CustomModelConfigSchema = z.object({
+  id: z.string().min(1),
+  displayName: z.string().min(1).optional(),
+  contextWindowTokens: z.number().int().positive().nullable().optional(),
+  maxOutputTokens: z.number().int().positive().nullable().optional(),
+  toolCalling: z.boolean().optional(),
+  reasoning: z.boolean().optional(),
+  vision: z.boolean().optional(),
+});
+export type CustomModelConfig = z.infer<typeof CustomModelConfigSchema>;
+
+export const ProviderEntryConfigSchema = z.object({
+  id: z.string().min(1).optional(),
+  displayName: z.string().min(1),
+  protocol: ProviderProtocolSchema.default("openai-compatible"),
+  baseUrl: z.string().min(1),
+  authType: z.enum(["api-key", "keyless", "custom-header"]).default("api-key"),
+  apiKeyEnv: z.string().min(1).optional(),
+  apiKeyHeader: z.string().min(1).optional(),
+  headers: z.record(z.string(), z.string()).default({}),
+  allowInsecureHttp: z.boolean().default(false),
+  chatPath: z.string().optional(),
+  modelsPath: z.string().optional(),
+  inactivityTimeoutMs: z.number().int().min(5000).max(300_000).optional(),
+  models: z.array(CustomModelConfigSchema).default([]),
+  enabled: z.boolean().default(true),
+});
+export type ProviderEntryConfig = z.infer<typeof ProviderEntryConfigSchema>;
+
+export const RecentModelEntrySchema = z.object({
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+  usedAt: z.string().optional(),
+});
+export type RecentModelEntry = z.infer<typeof RecentModelEntrySchema>;
+
 export const HarnessConfigSchema = z.object({
   provider: z
     .object({
@@ -33,12 +78,15 @@ export const HarnessConfigSchema = z.object({
       defaultModel: z.string().min(1).default("deepseek-chat"),
       baseUrl: z.string().url().optional(),
       thinkingEnabled: z.boolean().default(false),
+      recentModels: z.array(RecentModelEntrySchema).default([]),
     })
     .default({
       defaultProvider: "deepseek",
       defaultModel: "deepseek-chat",
       thinkingEnabled: false,
+      recentModels: [],
     }),
+  providers: z.record(z.string(), ProviderEntryConfigSchema).default({}),
   defaults: z
     .object({
       profile: AgentProfileIdSchema.default("coding"),
@@ -85,6 +133,25 @@ export const HarnessConfigSchema = z.object({
       }),
     )
     .default({}),
+  tools: z
+    .object({
+      webSearch: z
+        .object({
+          enabled: z.boolean().default(false),
+          endpoint: z.string().url().optional(),
+          apiKeyEnv: z.string().optional(),
+        })
+        .default({ enabled: false }),
+      weather: z
+        .object({
+          enabled: z.boolean().default(true),
+        })
+        .default({ enabled: true }),
+    })
+    .default({
+      webSearch: { enabled: false },
+      weather: { enabled: true },
+    }),
 });
 
 export type HarnessConfig = z.infer<typeof HarnessConfigSchema>;

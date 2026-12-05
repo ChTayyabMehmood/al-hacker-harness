@@ -1,6 +1,8 @@
 export type HarnessErrorCode =
   | "AUTH_ERROR"
+  | "INSUFFICIENT_CREDITS"
   | "RATE_LIMIT"
+  | "CONTEXT_OVERFLOW"
   | "TIMEOUT"
   | "NETWORK_ERROR"
   | "PROTOCOL_ERROR"

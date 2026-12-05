@@ -29,9 +29,9 @@ import type { RuntimeEvent, RunState } from "./events/types.ts";
 import { MemoryManager } from "./memory/manager.ts";
 import { PermissionEngine, type SessionRule } from "./permissions/engine.ts";
 import type { ApprovalHandler, ApprovalRecord } from "./permissions/types.ts";
-import { DeepSeekProvider } from "./providers/deepseek.ts";
+import { buildDefaultProviders, buildProviderFromCustomConfig } from "./providers/presets.ts";
 import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registry.ts";
-import type { ModelInfo, ModelProvider } from "./providers/types.ts";
+import type { ConnectionValidationResult, ModelInfo, ModelProvider } from "./providers/types.ts";
 import { McpManager } from "./mcp/client.ts";
 import { TaskScheduler } from "./scheduler/scheduler.ts";
 import { SkillEngine, type SkillEntry } from "./skills/engine.ts";
@@ -53,7 +53,14 @@ import {
   mkdirTool,
   moveTool,
 } from "./tools/builtin/personal-files.ts";
-import { datetimeTool, systemInfoTool, webFetchTool } from "./tools/builtin/personal-info.ts";
+import {
+  createWeatherTool,
+  createWebSearchTool,
+  datetimeTool,
+  systemInfoTool,
+  webFetchTool,
+} from "./tools/builtin/personal-info.ts";
+import { launchAppTool, processKillTool, processListTool } from "./tools/builtin/personal-ops.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
 import { shellTool } from "./tools/builtin/shell.ts";
@@ -157,13 +164,9 @@ export class HarnessRuntime {
         this.providers.register(p);
       }
     } else {
-      this.providers.register(
-        new DeepSeekProvider({
-          apiKey: () => this.credentials.getApiKey("deepseek"),
-          baseUrl: this.config.provider.baseUrl,
-          inactivityTimeoutMs: this.config.budgets.inactivityTimeoutMs,
-        }),
-      );
+      for (const provider of buildDefaultProviders(this.config, this.credentials)) {
+        this.providers.register(provider);
+      }
     }
 
     if (options.registerDefaultTools !== false) {
@@ -191,6 +194,11 @@ export class HarnessRuntime {
       this.tools.register(systemInfoTool);
       this.tools.register(datetimeTool);
       this.tools.register(webFetchTool);
+      this.tools.register(createWeatherTool(this.config));
+      this.tools.register(createWebSearchTool(this.config));
+      this.tools.register(processListTool);
+      this.tools.register(processKillTool);
+      this.tools.register(launchAppTool);
       this.tools.register(createMemorySearchTool(this.memory));
       this.tools.register(createMemorySaveTool(this.memory));
       this.tools.register(
@@ -460,6 +468,42 @@ export class HarnessRuntime {
     return this.providers.listCatalog();
   }
 
+  reloadProviders(): void {
+    const built = buildDefaultProviders(this.config, this.credentials);
+    for (const provider of built) {
+      this.providers.register(provider);
+    }
+  }
+
+  registerCustomProvider(
+    providerId: string,
+    entry: HarnessConfig["providers"][string],
+  ): ModelProvider {
+    this.config.providers[providerId] = entry;
+    const provider = buildProviderFromCustomConfig(
+      providerId,
+      entry,
+      this.credentials,
+      this.config.budgets.inactivityTimeoutMs,
+    );
+    this.providers.register(provider);
+    return provider;
+  }
+
+  async verifyProviderConnection(
+    providerId: string,
+    signal?: AbortSignal,
+  ): Promise<ConnectionValidationResult> {
+    if (!this.providers.has(providerId)) {
+      return {
+        ok: false,
+        status: "not_configured",
+        message: `Provider "${providerId}" is not registered`,
+      };
+    }
+    return this.providers.get(providerId).validateConnection(signal);
+  }
+
   async listModels(): Promise<ModelInfo[]> {
     return this.providers.listAllModels();
   }
@@ -522,7 +566,50 @@ export class HarnessRuntime {
   saveDefaultProviderConfig(providerId: string, modelId: string): void {
     this.config.provider.defaultProvider = providerId;
     this.config.provider.defaultModel = modelId;
+    this.recordRecentModel(providerId, modelId);
     saveConfig(this.config, this.configPath);
+  }
+
+  recordRecentModel(providerId: string, modelId: string): void {
+    const filtered = this.config.provider.recentModels.filter(
+      (entry) => !(entry.providerId === providerId && entry.modelId === modelId),
+    );
+    this.config.provider.recentModels = [
+      { providerId, modelId, usedAt: new Date().toISOString() },
+      ...filtered,
+    ].slice(0, 12);
+    saveConfig(this.config, this.configPath);
+  }
+
+  disconnectProvider(providerId: string): {
+    removedKey: boolean;
+    removedCustomConfig: boolean;
+    envStillActive: boolean;
+  } {
+    const removedKey = this.credentials.deleteApiKey(providerId);
+    let removedCustomConfig = false;
+    if (providerId in this.config.providers) {
+      delete this.config.providers[providerId];
+      removedCustomConfig = true;
+      this.providers.unregister(providerId);
+      saveConfig(this.config, this.configPath);
+    }
+    this.reloadProviders();
+    const envStillActive = this.credentials.getStatus(providerId).source === "env";
+    return { removedKey, removedCustomConfig, envStillActive };
+  }
+
+  saveAndRegisterCustomProvider(
+    providerId: string,
+    entry: HarnessConfig["providers"][string],
+    apiKey?: string,
+  ): ModelProvider {
+    if (apiKey && apiKey.trim().length > 0) {
+      this.credentials.setApiKey(providerId, apiKey.trim());
+    }
+    const prov = this.registerCustomProvider(providerId, entry);
+    saveConfig(this.config, this.configPath);
+    return prov;
   }
 
   getDiagnostics() {

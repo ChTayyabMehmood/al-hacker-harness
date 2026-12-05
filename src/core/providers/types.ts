@@ -6,6 +6,10 @@ export interface ModelCapabilities {
   toolCalling: boolean;
   reasoning: boolean;
   promptCaching: boolean;
+  parallelToolCalls?: boolean;
+  vision?: boolean;
+  structuredOutput?: boolean;
+  usageReporting?: boolean;
 }
 
 export interface ModelInfo {
@@ -17,6 +21,41 @@ export interface ModelInfo {
   capabilities: ModelCapabilities;
   pricing?: ModelPricing;
   pricingStatus: "known" | "unknown";
+  description?: string;
+}
+
+export type ProviderAuthMethod = "api-key" | "keyless" | "custom-header" | "oauth" | "cloud-iam";
+
+export type ProviderProtocol =
+  | "openai-compatible"
+  | "openai-responses"
+  | "anthropic-messages"
+  | "gemini"
+  | "deepseek"
+  | "mock";
+
+export type ProviderCategory = "core" | "preset" | "local" | "custom" | "enterprise";
+
+export type ConnectionVerificationState =
+  | "not_configured"
+  | "configured_unverified"
+  | "auth_verified"
+  | "discovery_verified"
+  | "inference_verified"
+  | "auth_failed"
+  | "insufficient_credits"
+  | "rate_limited"
+  | "unreachable";
+
+export interface ConnectionValidationResult {
+  ok: boolean;
+  status?: ConnectionVerificationState;
+  message: string;
+  models?: ModelInfo[];
+  latencyMs?: number;
+  httpStatus?: number;
+  endpointTested?: string;
+  limitations?: string[];
 }
 
 export type ProviderFinishReason =
@@ -30,13 +69,14 @@ export type ProviderFinishReason =
 
 export type NormalizedMessagePart =
   | { type: "text"; text: string }
-  | { type: "reasoning"; text: string }
+  | { type: "reasoning"; text: string; providerMetadata?: Record<string, unknown> }
   | {
       type: "tool-call";
       toolCallId: string;
       toolName: string;
       input: Record<string, unknown>;
       rawArguments?: string;
+      providerMetadata?: Record<string, unknown>;
     }
   | {
       type: "tool-result";
@@ -89,9 +129,13 @@ export type ProviderStreamEvent =
 export interface ModelProvider {
   readonly id: string;
   readonly displayName: string;
+  readonly protocol?: ProviderProtocol;
+  readonly category?: ProviderCategory;
+  readonly isLocal?: boolean;
+  readonly authMethod?: ProviderAuthMethod;
+  readonly baseUrl?: string;
   listModels(): Promise<ModelInfo[]>;
-  validateConnection(
-    signal?: AbortSignal,
-  ): Promise<{ ok: boolean; message: string; models?: ModelInfo[] }>;
+  validateConnection(signal?: AbortSignal): Promise<ConnectionValidationResult>;
+  verifyInference?(modelId: string, signal?: AbortSignal): Promise<ConnectionValidationResult>;
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ProviderStreamEvent>;
 }

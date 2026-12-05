@@ -58,6 +58,7 @@ program
   .option("--model <modelId>", "Model ID")
   .option("--cwd <path>", "Workspace root directory")
   .option("--thinking", "Enable provider reasoning/thinking mode when supported")
+  .option("--attach <files...>", "Attach local image files (requires a vision-capable model)")
   .option("--json", "Emit machine-readable JSON outcome to stdout")
   .action(async (prompt: string, opts) => {
     const code = await executeHeadlessRun(prompt, opts);

@@ -112,6 +112,12 @@ export const RecentModelEntrySchema = z.object({
 });
 export type RecentModelEntry = z.infer<typeof RecentModelEntrySchema>;
 
+export const FallbackModelEntrySchema = z.object({
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+});
+export type FallbackModelEntry = z.infer<typeof FallbackModelEntrySchema>;
+
 export const HarnessConfigSchema = z.object({
   provider: z
     .object({
@@ -120,12 +126,14 @@ export const HarnessConfigSchema = z.object({
       baseUrl: z.string().url().optional(),
       thinkingEnabled: z.boolean().default(false),
       recentModels: z.array(RecentModelEntrySchema).default([]),
+      fallbackModels: z.array(FallbackModelEntrySchema).default([]),
     })
     .default({
       defaultProvider: "deepseek",
       defaultModel: "deepseek-chat",
       thinkingEnabled: false,
       recentModels: [],
+      fallbackModels: [],
     }),
   providers: z.record(z.string(), ProviderEntryConfigSchema).default({}),
   defaults: z

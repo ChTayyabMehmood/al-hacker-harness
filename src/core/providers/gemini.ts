@@ -144,14 +144,24 @@ export function toGeminiContents(
     }
 
     if (msg.role === "user") {
-      const text =
-        typeof msg.content === "string"
-          ? msg.content
-          : msg.content
-              .filter((p): p is { type: "text"; text: string } => p.type === "text")
-              .map((p) => p.text)
-              .join("");
-      contents.push({ role: "user", parts: [{ text }] });
+      if (typeof msg.content === "string") {
+        contents.push({ role: "user", parts: [{ text: msg.content }] });
+      } else {
+        const parts: Array<Record<string, unknown>> = [];
+        for (const part of msg.content) {
+          if (part.type === "text") {
+            parts.push({ text: part.text });
+          } else if (part.type === "image") {
+            parts.push({
+              inlineData: {
+                mimeType: part.mimeType,
+                data: part.dataBase64,
+              },
+            });
+          }
+        }
+        contents.push({ role: "user", parts: parts.length > 0 ? parts : [{ text: "" }] });
+      }
       continue;
     }
 

@@ -5,7 +5,13 @@ import { redactSecrets, sanitizeTerminalText } from "../../shared/sanitize.ts";
 import type { RuntimeEventDispatcher } from "../events/dispatcher.ts";
 import type { RunOutcomeKind, UsageSnapshot } from "../events/types.ts";
 import type { ApprovalHandler, ApprovalRecord } from "../permissions/types.ts";
+import {
+  buildUserMessageContent,
+  type ImageAttachmentPart,
+  messageHasImages,
+} from "../providers/attachments.ts";
 import type {
+  ModelInfo,
   ModelProvider,
   NormalizedMessage,
   NormalizedMessagePart,
@@ -29,6 +35,8 @@ export interface RunExecutionParams {
   provider: ModelProvider;
   modelId: string;
   thinkingEnabled?: boolean;
+  attachments?: ImageAttachmentPart[];
+  fallbackTargets?: Array<{ provider: ModelProvider; modelId: string }>;
   budgets: ExecutionBudgets;
   knownSecrets: readonly string[];
   db: HarnessDatabase;
@@ -105,12 +113,14 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
   let stepsExecuted = 0;
   let lastTextResponse = "";
 
-  const models = await params.provider.listModels().catch(() => []);
-  const modelInfo = models.find((m) => m.id === params.modelId);
+  let activeProvider = params.provider;
+  let activeModelId = params.modelId;
+  const models = await activeProvider.listModels().catch(() => []);
+  let activeModelInfo: ModelInfo | undefined = models.find((m) => m.id === activeModelId);
   const usageTracker = new UsageTracker({
-    contextWindowTokens: modelInfo?.contextWindowTokens ?? null,
+    contextWindowTokens: activeModelInfo?.contextWindowTokens ?? null,
     outputReserveTokens: params.budgets.outputReserveTokens,
-    pricing: modelInfo?.pricing,
+    pricing: activeModelInfo?.pricing,
   });
 
   const finalize = (
@@ -242,11 +252,8 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
 
     state.transition("PREPARING", "validating session and persisting user turn");
 
-    params.db.appendMessage(
-      params.sessionId,
-      { role: "user", content: params.prompt },
-      params.runId,
-    );
+    const userContent = buildUserMessageContent(params.prompt, params.attachments);
+    params.db.appendMessage(params.sessionId, { role: "user", content: userContent }, params.runId);
 
     const profileDef = getAgentProfile(params.profile);
     const baseSystem = profileDef.systemPrompt(params.mode);
@@ -340,7 +347,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
         contextMessages.reduce((acc, m) => acc + estimateTokenCount(JSON.stringify(m.content)), 0);
       usageTracker.setContextUsedTokens(estContextTokens);
 
-      const contextLimit = modelInfo?.contextWindowTokens ?? null;
+      const contextLimit = activeModelInfo?.contextWindowTokens ?? null;
       if (
         params.maybeCompactContext &&
         contextLimit !== null &&
@@ -354,8 +361,8 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           runId: params.runId,
           contextUsedTokens: estContextTokens,
           contextWindowTokens: contextLimit,
-          provider: params.provider,
-          modelId: params.modelId,
+          provider: activeProvider,
+          modelId: activeModelId,
           signal: params.signal,
         });
       }
@@ -365,7 +372,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       params.events.emit(
         "model.started",
         params.sessionId,
-        { step: stepsExecuted, providerId: params.provider.id, modelId: params.modelId },
+        { step: stepsExecuted, providerId: activeProvider.id, modelId: activeModelId },
         params.runId,
       );
 
@@ -379,6 +386,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       }> = [];
       let streamSucceeded = false;
       let attempt = 0;
+      let fallbackCursor = 0;
 
       while (!streamSucceeded) {
         stepText = "";
@@ -402,15 +410,25 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           }
           refreshedMessages.push(...refreshedHistory);
 
+          // Enforce vision capability gating rather than silently dropping image parts.
+          const hasImages = refreshedMessages.some((m) => messageHasImages(m.content));
+          if (hasImages && activeModelInfo && !activeModelInfo.capabilities.vision) {
+            throw new HarnessError(
+              "UNSUPPORTED_CAPABILITY",
+              `Model "${activeProvider.id}/${activeModelId}" does not support image/vision inputs.`,
+              { retryable: false },
+            );
+          }
+
           const providerMessages = sanitizeMessagesForProvider(
             refreshedMessages,
-            params.provider.id,
-            params.modelId,
+            activeProvider.id,
+            activeModelId,
           );
 
-          const stream = params.provider.stream(
+          const stream = activeProvider.stream(
             {
-              modelId: params.modelId,
+              modelId: activeModelId,
               systemPrompt,
               messages: providerMessages,
               tools: toolSpecs,
@@ -518,6 +536,41 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
             await sleepWithAbort(delayMs, params.signal);
             state.transition("GENERATING", `retrying model step ${stepsExecuted}`);
             continue;
+          }
+
+          // Explicit opt-in provider fallback chain only when configured by user.
+          if (
+            params.fallbackTargets &&
+            fallbackCursor < params.fallbackTargets.length &&
+            hErr.code !== "UNSUPPORTED_CAPABILITY" &&
+            hErr.code !== "CANCELLED"
+          ) {
+            const nextTarget = params.fallbackTargets[fallbackCursor];
+            fallbackCursor += 1;
+            if (nextTarget) {
+              const prevLabel = `${activeProvider.id}/${activeModelId}`;
+              activeProvider = nextTarget.provider;
+              activeModelId = nextTarget.modelId;
+              const fbModels = await activeProvider.listModels().catch(() => []);
+              activeModelInfo = fbModels.find((m) => m.id === activeModelId);
+              attempt = 0;
+              state.transition(
+                "RECOVERING",
+                `switching to configured fallback ${activeProvider.id}/${activeModelId}`,
+              );
+              params.events.emit(
+                "message.delta",
+                params.sessionId,
+                {
+                  step: stepsExecuted,
+                  channel: "text",
+                  delta: `[Fallback: switched from ${prevLabel} to ${activeProvider.id}/${activeModelId} after ${hErr.code}]\n`,
+                },
+                params.runId,
+              );
+              state.transition("GENERATING", `fallback model step ${stepsExecuted}`);
+              continue;
+            }
           }
 
           return finalize("failed", hErr.message, {

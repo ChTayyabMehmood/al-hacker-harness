@@ -13,6 +13,7 @@ export interface RunCommandOptions {
   cwd?: string;
   json?: boolean;
   thinking?: boolean;
+  attach?: string[];
 }
 
 export async function executeHeadlessRun(
@@ -72,6 +73,7 @@ export async function executeHeadlessRun(
       providerId: options.provider,
       modelId: options.model,
       thinkingEnabled: options.thinking,
+      attachments: options.attach,
       // Headless runs never auto-approve or block on missing TTY input.
       approvalHandler: undefined,
     });

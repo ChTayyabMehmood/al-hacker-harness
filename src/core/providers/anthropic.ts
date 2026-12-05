@@ -128,17 +128,32 @@ export function toAnthropicMessages(
     }
 
     if (msg.role === "user") {
-      const text =
-        typeof msg.content === "string"
-          ? msg.content
-          : msg.content
-              .filter((p): p is { type: "text"; text: string } => p.type === "text")
-              .map((p) => p.text)
-              .join("");
-      out.push({
-        role: "user",
-        content: [{ type: "text", text }],
-      });
+      if (typeof msg.content === "string") {
+        out.push({
+          role: "user",
+          content: [{ type: "text", text: msg.content }],
+        });
+      } else {
+        const blocks: Array<Record<string, unknown>> = [];
+        for (const part of msg.content) {
+          if (part.type === "text") {
+            blocks.push({ type: "text", text: part.text });
+          } else if (part.type === "image") {
+            blocks.push({
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: part.mimeType,
+                data: part.dataBase64,
+              },
+            });
+          }
+        }
+        out.push({
+          role: "user",
+          content: blocks.length > 0 ? blocks : [{ type: "text", text: "" }],
+        });
+      }
       continue;
     }
 

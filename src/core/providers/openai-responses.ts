@@ -37,17 +37,28 @@ export function toOpenAIResponsesInput(
     }
 
     if (msg.role === "user") {
-      const text =
-        typeof msg.content === "string"
-          ? msg.content
-          : msg.content
-              .filter((p): p is { type: "text"; text: string } => p.type === "text")
-              .map((p) => p.text)
-              .join("");
-      input.push({
-        role: "user",
-        content: [{ type: "input_text", text }],
-      });
+      if (typeof msg.content === "string") {
+        input.push({
+          role: "user",
+          content: [{ type: "input_text", text: msg.content }],
+        });
+      } else {
+        const items: Array<Record<string, unknown>> = [];
+        for (const part of msg.content) {
+          if (part.type === "text") {
+            items.push({ type: "input_text", text: part.text });
+          } else if (part.type === "image") {
+            items.push({
+              type: "input_image",
+              image_url: `data:${part.mimeType};base64,${part.dataBase64}`,
+            });
+          }
+        }
+        input.push({
+          role: "user",
+          content: items.length > 0 ? items : [{ type: "input_text", text: "" }],
+        });
+      }
       continue;
     }
 

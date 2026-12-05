@@ -69,6 +69,7 @@ export type ProviderFinishReason =
 
 export type NormalizedMessagePart =
   | { type: "text"; text: string }
+  | { type: "image"; mimeType: string; dataBase64: string; filename?: string }
   | { type: "reasoning"; text: string; providerMetadata?: Record<string, unknown> }
   | {
       type: "tool-call";

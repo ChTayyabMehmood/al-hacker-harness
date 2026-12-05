@@ -37,6 +37,7 @@ import { MemoryManager } from "./memory/manager.ts";
 import { PermissionEngine, type SessionRule } from "./permissions/engine.ts";
 import type { ApprovalHandler, ApprovalRecord } from "./permissions/types.ts";
 import { buildDefaultProviders, buildProviderFromCustomConfig } from "./providers/presets.ts";
+import { loadImageAttachment } from "./providers/attachments.ts";
 import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registry.ts";
 import type { ConnectionValidationResult, ModelInfo, ModelProvider } from "./providers/types.ts";
 import { McpManager } from "./mcp/client.ts";
@@ -120,6 +121,7 @@ export interface SubmitTaskOptions {
   providerId?: string;
   modelId?: string;
   thinkingEnabled?: boolean;
+  attachments?: string[];
   approvalHandler?: ApprovalHandler;
   buildSystemContext?: Parameters<typeof executeAgentRun>[0]["buildSystemContext"];
   maybeCompactContext?: Parameters<typeof executeAgentRun>[0]["maybeCompactContext"];
@@ -417,6 +419,12 @@ export class HarnessRuntime {
 
     try {
       const knownSecrets = this.credentials.getKnownSecrets();
+      const loadedAttachments = options.attachments?.map((p) =>
+        loadImageAttachment(p, session.workspaceRoot),
+      );
+      const fallbackTargets = (this.config.provider.fallbackModels ?? [])
+        .filter((fb) => this.providers.has(fb.providerId))
+        .map((fb) => ({ provider: this.providers.get(fb.providerId), modelId: fb.modelId }));
       const runArtifacts =
         this.artifacts ?? this.artifactStore.forSession(session.id, runId, knownSecrets);
       const result = await executeAgentRun({
@@ -429,6 +437,8 @@ export class HarnessRuntime {
         provider,
         modelId,
         thinkingEnabled: options.thinkingEnabled ?? this.config.provider.thinkingEnabled,
+        attachments: loadedAttachments,
+        fallbackTargets,
         budgets: this.config.budgets,
         knownSecrets,
         db: this.db,

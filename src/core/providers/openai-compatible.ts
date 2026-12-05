@@ -135,11 +135,27 @@ export function toOpenAIMessages(
       if (typeof msg.content === "string") {
         out.push({ role: "user", content: msg.content });
       } else {
-        const text = msg.content
-          .filter((p): p is { type: "text"; text: string } => p.type === "text")
-          .map((p) => p.text)
-          .join("");
-        out.push({ role: "user", content: text });
+        const hasImages = msg.content.some((p) => p.type === "image");
+        if (!hasImages) {
+          const text = msg.content
+            .filter((p): p is { type: "text"; text: string } => p.type === "text")
+            .map((p) => p.text)
+            .join("");
+          out.push({ role: "user", content: text });
+        } else {
+          const parts: Array<Record<string, unknown>> = [];
+          for (const part of msg.content) {
+            if (part.type === "text") {
+              parts.push({ type: "text", text: part.text });
+            } else if (part.type === "image") {
+              parts.push({
+                type: "image_url",
+                image_url: { url: `data:${part.mimeType};base64,${part.dataBase64}` },
+              });
+            }
+          }
+          out.push({ role: "user", content: parts });
+        }
       }
       continue;
     }

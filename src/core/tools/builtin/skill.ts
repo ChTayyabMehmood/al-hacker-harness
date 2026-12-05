@@ -3,7 +3,7 @@ import type { SkillEngine } from "../../skills/engine.ts";
 import type { ToolDefinition } from "../types.ts";
 
 const SkillInputSchema = z.object({
-  action: z.enum(["list", "activate", "read_reference"]),
+  action: z.enum(["list", "activate", "read_reference", "read_script"]),
   skillId: z.string().min(1).optional(),
   referencePath: z.string().min(1).optional(),
 });
@@ -49,24 +49,32 @@ export function createSkillTool(
           res.references.length > 0
             ? `\n\nReferences available:\n${res.references.join("\n")}`
             : "";
+        const scriptNote =
+          res.scripts.length > 0
+            ? `\n\nScripts available (read-only inspection only unless approved):\n${res.scripts.join("\n")}`
+            : "";
+        const secNote = res.securityNote ? `\n\nSecurity notice: ${res.securityNote}` : "";
         return {
           summary: `activated ${res.entry.id}`,
-          outputText: `# Skill: ${res.entry.name}\n\n${res.body}${refNote}`,
+          outputText: `# Skill: ${res.entry.name}\n\n${res.body}${refNote}${scriptNote}${secNote}`,
         };
       }
 
       if (!input.referencePath) {
         return {
           summary: "missing referencePath",
-          outputText: "Error: referencePath is required for read_reference",
+          outputText: `Error: referencePath is required for ${input.action}`,
           exitCode: 1,
         };
       }
 
-      const refContent = engine.readReference(input.skillId, input.referencePath);
+      const content =
+        input.action === "read_script"
+          ? engine.readScript(input.skillId, input.referencePath)
+          : engine.readReference(input.skillId, input.referencePath);
       return {
         summary: `read ${input.skillId}/${input.referencePath}`,
-        outputText: refContent,
+        outputText: content,
       };
     },
   };

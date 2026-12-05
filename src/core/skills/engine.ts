@@ -1,5 +1,14 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { AgentProfileId } from "../../config/schema.ts";
 import { HarnessError } from "../../shared/errors.ts";
 
@@ -15,6 +24,8 @@ export interface SkillEntry {
   trusted: boolean;
   status: SkillStatus;
   profiles?: AgentProfileId[];
+  references?: string[];
+  scripts?: string[];
   error?: string;
 }
 
@@ -120,6 +131,9 @@ export class SkillEngine {
                 .filter((p): p is AgentProfileId => p === "coding" || p === "personal")
             : undefined;
 
+          const references = listSubdirFiles(skillDir, "references");
+          const scripts = listSubdirFiles(skillDir, "scripts");
+
           this.skills.set(id, {
             id,
             name,
@@ -130,6 +144,8 @@ export class SkillEngine {
             trusted: root.trusted,
             status: this.disabledIds.has(id) ? "disabled" : "available",
             profiles: profiles && profiles.length > 0 ? profiles : undefined,
+            references,
+            scripts,
           });
         } catch (err) {
           this.skills.set(id, {
@@ -182,7 +198,13 @@ export class SkillEngine {
   activate(
     sessionId: string,
     skillId: string,
-  ): { entry: SkillEntry; body: string; references: string[] } {
+  ): {
+    entry: SkillEntry;
+    body: string;
+    references: string[];
+    scripts: string[];
+    securityNote?: string;
+  } {
     const entry = this.skills.get(skillId);
     if (!entry) {
       throw new HarnessError("NOT_FOUND", `Skill "${skillId}" not found`);
@@ -204,21 +226,24 @@ export class SkillEngine {
     const raw = readFileSync(entry.skillFile, "utf8");
     const match = FRONTMATTER_RE.exec(raw);
     const body = (match?.[2] ?? raw).trim();
-    const refsDir = join(entry.skillDir, "references");
-    const references: string[] = [];
-    if (existsSync(refsDir)) {
-      try {
-        for (const f of readdirSync(refsDir).sort()) {
-          references.push(`references/${f}`);
-        }
-      } catch {
-        // Ignore unreadable refs.
-      }
-    }
-    return { entry: { ...entry, status: "active" }, body, references };
+    const references = listSubdirFiles(entry.skillDir, "references");
+    const scripts = listSubdirFiles(entry.skillDir, "scripts");
+    const securityNote =
+      !entry.trusted && scripts.length > 0
+        ? "Untrusted skill scripts are listed for inspection only and are NEVER auto-executed without explicit user approval."
+        : undefined;
+    return { entry: { ...entry, status: "active" }, body, references, scripts, securityNote };
   }
 
   readReference(skillId: string, relRefPath: string): string {
+    return this.readSubdirFile(skillId, relRefPath);
+  }
+
+  readScript(skillId: string, relScriptPath: string): string {
+    return this.readSubdirFile(skillId, relScriptPath);
+  }
+
+  private readSubdirFile(skillId: string, relFilePath: string): string {
     const entry = this.skills.get(skillId);
     if (!entry) {
       throw new HarnessError("NOT_FOUND", `Skill "${skillId}" not found`);
@@ -228,23 +253,20 @@ export class SkillEngine {
     }
 
     const realSkillDir = realpathSync(entry.skillDir);
-    const candidate = resolve(realSkillDir, relRefPath);
+    const candidate = resolve(realSkillDir, relFilePath);
     if (!existsSync(candidate)) {
-      throw new HarnessError(
-        "NOT_FOUND",
-        `Reference "${relRefPath}" not found in skill "${skillId}"`,
-      );
+      throw new HarnessError("NOT_FOUND", `File "${relFilePath}" not found in skill "${skillId}"`);
     }
     const realTarget = realpathSync(candidate);
     const rel = relative(realSkillDir, realTarget);
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
       throw new HarnessError(
         "PERMISSION_DENIED",
-        `Skill reference path escapes skill directory: ${relRefPath}`,
+        `Skill file path escapes skill directory: ${relFilePath}`,
       );
     }
     if (!statSync(realTarget).isFile()) {
-      throw new HarnessError("VALIDATION_ERROR", `Reference path is not a file: ${relRefPath}`);
+      throw new HarnessError("VALIDATION_ERROR", `Skill path is not a file: ${relFilePath}`);
     }
     return readFileSync(realTarget, "utf8");
   }
@@ -257,4 +279,101 @@ export class SkillEngine {
     const lines = enabled.map((s) => `- ${s.id}: ${s.description}`);
     return `Available skills (call \`skill\` tool to activate):\n${lines.join("\n")}`;
   }
+}
+
+function listSubdirFiles(skillDir: string, subdir: string): string[] {
+  const full = join(skillDir, subdir);
+  if (!existsSync(full)) return [];
+  try {
+    return readdirSync(full)
+      .sort()
+      .map((f) => `${subdir}/${f}`);
+  } catch {
+    return [];
+  }
+}
+
+export function validateSkillDir(sourceDir: string): {
+  ok: boolean;
+  id: string;
+  name?: string;
+  description?: string;
+  references: string[];
+  scripts: string[];
+  error?: string;
+} {
+  const absDir = resolve(sourceDir);
+  const id = basename(absDir);
+  if (!existsSync(absDir) || !statSync(absDir).isDirectory()) {
+    return {
+      ok: false,
+      id,
+      references: [],
+      scripts: [],
+      error: `Not a directory: ${sourceDir}`,
+    };
+  }
+  const skillFile = join(absDir, "SKILL.md");
+  if (!existsSync(skillFile)) {
+    return {
+      ok: false,
+      id,
+      references: [],
+      scripts: [],
+      error: `Missing SKILL.md in ${sourceDir}`,
+    };
+  }
+  const raw = readFileSync(skillFile, "utf8");
+  const match = FRONTMATTER_RE.exec(raw);
+  if (!match) {
+    return { ok: false, id, references: [], scripts: [], error: "Missing YAML frontmatter" };
+  }
+  const fm = parseSimpleYamlFrontmatter(match[1] ?? "");
+  const name = fm.name || id;
+  const description = fm.description || "";
+  if (!description) {
+    return {
+      ok: false,
+      id,
+      name,
+      references: [],
+      scripts: [],
+      error: "Missing description in YAML frontmatter",
+    };
+  }
+  return {
+    ok: true,
+    id: /^[a-z0-9][a-z0-9-_]*$/i.test(id) ? id : name.toLowerCase().replace(/[^a-z0-9-_]+/g, "-"),
+    name,
+    description,
+    references: listSubdirFiles(absDir, "references"),
+    scripts: listSubdirFiles(absDir, "scripts"),
+  };
+}
+
+export function installSkillFromDir(
+  sourceDir: string,
+  targetRoot: string,
+): { id: string; installedPath: string; trusted: false; scripts: string[] } {
+  const check = validateSkillDir(sourceDir);
+  if (!check.ok) {
+    throw new HarnessError("VALIDATION_ERROR", check.error ?? "Invalid skill directory");
+  }
+  const safeId = check.id;
+  if (safeId.includes("..") || safeId.includes("/") || safeId.includes("\\")) {
+    throw new HarnessError("VALIDATION_ERROR", `Unsafe skill ID "${safeId}"`);
+  }
+  mkdirSync(targetRoot, { recursive: true });
+  const dest = resolve(targetRoot, safeId);
+  if (existsSync(dest)) {
+    rmSync(dest, { recursive: true, force: true });
+  }
+  // Never preserve symlinks silently on install; copy concrete files safely with untrusted status.
+  cpSync(resolve(sourceDir), dest, { recursive: true, dereference: false });
+  return {
+    id: safeId,
+    installedPath: dest,
+    trusted: false,
+    scripts: check.scripts,
+  };
 }

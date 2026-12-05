@@ -165,6 +165,7 @@ export const HarnessConfigSchema = z.object({
   trustedWorkspaces: z.array(z.string()).default([]),
   mcpServers: McpServersMapSchema,
   customAgents: z.record(z.string(), CustomAgentProfileConfigSchema).default({}),
+  disabledSkills: z.array(z.string()).default([]),
   progressiveTools: z
     .object({
       enabled: z.boolean().default(false),
@@ -250,10 +251,9 @@ export function loadLayeredConfig(
     mergedMcp[name] = {
       ...srv,
       // Project config NEVER grants trust on its own; only preserve existing user trust if command/url match.
-      trusted:
-        existing && existing.trusted && existing.command === srv.command && existing.url === srv.url
-          ? true
-          : false,
+      trusted: Boolean(
+        existing?.trusted && existing.command === srv.command && existing.url === srv.url,
+      ),
       allowInsecureHttp: existing ? existing.allowInsecureHttp : false,
       source: "project",
     };
@@ -266,7 +266,9 @@ export function loadLayeredConfig(
     providers: { ...userCfg.providers, ...projectCfg.providers },
     lsp: projectCfg.lsp ?? userCfg.lsp,
     progressiveTools: projectCfg.progressiveTools ?? userCfg.progressiveTools,
-    // Keep user budgets capped and user trustedWorkspaces untouched by project config.
+    // Keep security-sensitive user settings (trustedWorkspaces, sandbox, budgets) untouched by project config.
+    sandbox: userCfg.sandbox,
+    budgets: userCfg.budgets,
     trustedWorkspaces: userCfg.trustedWorkspaces,
   });
 }

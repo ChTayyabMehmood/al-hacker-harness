@@ -8,6 +8,7 @@ import type { HarnessDatabase, TaskRow } from "../../../infrastructure/database/
 import { runSubprocess } from "../../../infrastructure/process/runner.ts";
 import { HarnessError } from "../../../shared/errors.ts";
 import { SharedBudgetLedger } from "../../agent/budgets.ts";
+import type { ResolvedCustomAgent } from "../../agent/custom-agents.ts";
 import { executeAgentRun } from "../../agent/loop.ts";
 import type { RuntimeEventDispatcher } from "../../events/dispatcher.ts";
 import { PermissionEngine } from "../../permissions/engine.ts";
@@ -95,7 +96,7 @@ const ROLE_SPECS: Record<SubagentRole, SubagentRoleSpec> = {
 };
 
 const SubtaskItemSchema = z.object({
-  subagent: z.enum(["general", "explore", "research", "implement", "test", "debug", "review"]),
+  subagent: z.string().min(1),
   objective: z.string().min(1).max(2000),
   acceptanceCriteria: z.string().max(500).optional(),
   isolateWorktree: z.boolean().default(false),
@@ -104,9 +105,7 @@ const SubtaskItemSchema = z.object({
 
 const TaskInputSchema = z
   .object({
-    subagent: z
-      .enum(["general", "explore", "research", "implement", "test", "debug", "review"])
-      .optional(),
+    subagent: z.string().min(1).optional(),
     objective: z.string().min(1).max(2000).optional(),
     acceptanceCriteria: z.string().max(500).optional(),
     isolateWorktree: z.boolean().default(false),
@@ -119,6 +118,29 @@ const TaskInputSchema = z
 
 const MAX_PARALLEL_SUBAGENTS = 3;
 
+function resolveSubagentSpec(
+  subagentName: string,
+  workspaceRoot: string,
+  getCustomAgents?: (workspaceRoot: string) => Map<string, ResolvedCustomAgent>,
+): SubagentRoleSpec {
+  const key = subagentName.trim().toLowerCase();
+  if (key in ROLE_SPECS) {
+    return ROLE_SPECS[key as SubagentRole];
+  }
+  const custom = getCustomAgents?.(workspaceRoot).get(key);
+  if (custom) {
+    return {
+      readOnly: custom.readOnly,
+      allowedTools: new Set(custom.allowedTools ?? READ_ONLY_BASE),
+      defaultPromptPrefix: custom.instructions,
+    };
+  }
+  throw new HarnessError(
+    "VALIDATION_ERROR",
+    `Unknown subagent "${subagentName}". Valid built-in roles: ${Object.keys(ROLE_SPECS).join(", ")}`,
+  );
+}
+
 async function runSingleSubagent(
   item: z.infer<typeof SubtaskItemSchema>,
   ctx: ToolContext,
@@ -128,16 +150,17 @@ async function runSingleSubagent(
     providers: ProviderRegistry;
     parentTools: ToolRegistry;
     budgets: ExecutionBudgets;
+    getCustomAgents?: (workspaceRoot: string) => Map<string, ResolvedCustomAgent>;
   },
 ): Promise<{
   taskId: string;
   ok: boolean;
-  subagent: SubagentRole;
+  subagent: string;
   summary: string;
   changedFiles: string[];
   artifactId?: string;
 }> {
-  const roleSpec = ROLE_SPECS[item.subagent];
+  const roleSpec = resolveSubagentSpec(item.subagent, ctx.workspaceRoot, deps.getCustomAgents);
   const ledger = ctx.budgetLedger ?? new SharedBudgetLedger(deps.budgets);
   const currentDepth = ctx.depth ?? 0;
 
@@ -155,10 +178,10 @@ async function runSingleSubagent(
   }
 
   // Enforce strict permission intersection with parent mode:
-  if (item.subagent === "implement" && ctx.mode === "plan") {
+  if (ctx.mode === "plan" && !roleSpec.readOnly) {
     throw new HarnessError(
       "PERMISSION_DENIED",
-      "Cannot delegate write-capable 'implement' subagent from read-only Plan mode",
+      `Cannot delegate write-capable subagent "${item.subagent}" from read-only Plan mode`,
     );
   }
   const childMode: CodingMode = ctx.mode === "plan" || roleSpec.readOnly ? "plan" : "build";
@@ -347,12 +370,13 @@ export function createTaskTool(deps: {
   providers: ProviderRegistry;
   parentTools: ToolRegistry;
   budgets: ExecutionBudgets;
+  getCustomAgents?: (workspaceRoot: string) => Map<string, ResolvedCustomAgent>;
 }): ToolDefinition<z.infer<typeof TaskInputSchema>> {
   return {
     name: "task",
     verb: "Subagent",
     description:
-      "Delegate specialized subtasks (general, explore, research, implement, test, debug, review) with permission intersection and shared budgets.",
+      "Delegate specialized subtasks (general, explore, research, implement, test, debug, review, or custom agents) with permission intersection and shared budgets.",
     category: "read",
     risk: "low",
     readOnly: true,
@@ -372,7 +396,11 @@ export function createTaskTool(deps: {
         const serialQueue: Array<z.infer<typeof SubtaskItemSchema>> = [];
 
         for (const it of items) {
-          const roleSpec = ROLE_SPECS[it.subagent];
+          const roleSpec = resolveSubagentSpec(
+            it.subagent,
+            ctx.workspaceRoot,
+            deps.getCustomAgents,
+          );
           if (roleSpec.readOnly || it.isolateWorktree) {
             parallelQueue.push(it);
           } else {

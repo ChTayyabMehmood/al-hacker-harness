@@ -260,12 +260,13 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
         })
       : "";
     const systemPrompt = extraSystem ? `${baseSystem}\n\n${extraSystem}` : baseSystem;
-    const toolSpecs = params.registry.toProviderSpecs(params.profile);
 
     let lastFailureSig = "";
     let consecutiveSameFailure = 0;
 
     while (true) {
+      // Recompute tool specs per step so progressive tool discovery (`discover_tools`) unlocks tools for next step.
+      const toolSpecs = params.registry.toProviderSpecs(params.profile, params.sessionId);
       if (params.signal.aborted) {
         return finalize("cancelled", "Task cancelled by user");
       }

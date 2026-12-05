@@ -371,6 +371,20 @@ export function AppShell({
             selectedIdx: 0,
           });
           return;
+        case "/commands": {
+          const customCmds = runtime.listCustomCommands(s.workspaceRoot);
+          if (customCmds.length === 0) {
+            pushSystemMessage(
+              "No custom commands found in .alhacker/commands/*.md or ~/.alhacker/commands/*.md.",
+            );
+          } else {
+            const summary = customCmds
+              .map((c) => `/${c.name} (${c.source}): ${c.description}`)
+              .join("\n");
+            pushSystemMessage(`Custom Markdown commands:\n${summary}`);
+          }
+          return;
+        }
         case "/tools":
           setOverlay({ kind: "tools", tools: runtime.listTools(s.profile), selectedIdx: 0 });
           return;
@@ -478,6 +492,7 @@ export function AppShell({
       setInputHistory((prev) => [text, ...prev.slice(0, 49)]);
       setHistoryCursor(-1);
 
+      let promptToSubmit = text;
       if (text.startsWith("/")) {
         const matched = matchSlashCommand(text);
         if (matched.command) {
@@ -486,23 +501,36 @@ export function AppShell({
           await openOverlayForCommand(matched.command, matched.args);
           return;
         }
-        // If user typed a slash prefix (e.g. "/doct") and pressed Enter, run the selected/unique completion.
-        if (!text.includes(" ")) {
-          const candidates = completeSlashCommands(text);
-          const chosen = candidates[slashMatchesIdx] ?? candidates[0];
-          if (chosen) {
-            setDraft("");
-            setSlashMatchesIdx(0);
-            await openOverlayForCommand(chosen.command);
-            return;
-          }
-        }
-        pushSystemMessage(
-          `Unknown command "${text.split(" ")[0]}". Type /help for commands.`,
-          "warning",
+        // Check custom Markdown commands (.alhacker/commands/*.md) before built-in prefix fallback.
+        const spaceIdx = text.indexOf(" ");
+        const cmdToken = spaceIdx === -1 ? text.slice(1) : text.slice(1, spaceIdx);
+        const cmdArgs = spaceIdx === -1 ? "" : text.slice(spaceIdx + 1).trim();
+        const customCmd = runtime.resolveCustomCommand(
+          cmdToken,
+          cmdArgs,
+          stateRef.current.workspaceRoot,
         );
-        setDraft("");
-        return;
+        if (customCmd) {
+          promptToSubmit = customCmd.expandedPrompt;
+        } else {
+          // If user typed a slash prefix (e.g. "/doct") and pressed Enter, run the selected/unique completion.
+          if (!text.includes(" ")) {
+            const candidates = completeSlashCommands(text);
+            const chosen = candidates[slashMatchesIdx] ?? candidates[0];
+            if (chosen) {
+              setDraft("");
+              setSlashMatchesIdx(0);
+              await openOverlayForCommand(chosen.command);
+              return;
+            }
+          }
+          pushSystemMessage(
+            `Unknown command "${text.split(" ")[0]}". Type /help for commands.`,
+            "warning",
+          );
+          setDraft("");
+          return;
+        }
       }
 
       const cur = stateRef.current;
@@ -519,7 +547,7 @@ export function AppShell({
       // Launch task using interactive deferred approval handler bound to this run.
       void runtime.submitTask({
         sessionId: cur.sessionId,
-        prompt: text,
+        prompt: promptToSubmit,
         approvalHandler: (record, signal) => {
           const activeRunId = stateRef.current.runId ?? record.runId;
           return runtime.createDeferredApprovalHandler(cur.sessionId, activeRunId)(record, signal);

@@ -52,8 +52,56 @@ export interface DispatchedToolOutcome {
   pendingApproval?: ApprovalRecord;
 }
 
+export const DEFAULT_CORE_TOOLS = new Set<string>([
+  "echo",
+  "ls",
+  "glob",
+  "read",
+  "grep",
+  "write",
+  "edit",
+  "apply_patch",
+  "shell",
+  "todo",
+  "ask_user",
+  "skill",
+  "discover_tools",
+]);
+
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDefinition<unknown>>();
+  private progressiveEnabled = false;
+  private coreToolNames = new Set<string>(DEFAULT_CORE_TOOLS);
+  private readonly unlockedBySession = new Map<string, Set<string>>();
+
+  configureProgressiveDiscovery(options: { enabled: boolean; coreTools?: string[] }): void {
+    this.progressiveEnabled = options.enabled;
+    this.coreToolNames = new Set<string>([...DEFAULT_CORE_TOOLS, ...(options.coreTools ?? [])]);
+  }
+
+  isProgressiveDiscoveryEnabled(): boolean {
+    return this.progressiveEnabled;
+  }
+
+  unlockToolsForSession(sessionId: string, names: readonly string[]): string[] {
+    let unlocked = this.unlockedBySession.get(sessionId);
+    if (!unlocked) {
+      unlocked = new Set<string>();
+      this.unlockedBySession.set(sessionId, unlocked);
+    }
+    const newlyUnlocked: string[] = [];
+    for (const name of names) {
+      if (this.tools.has(name) && !unlocked.has(name)) {
+        unlocked.add(name);
+        newlyUnlocked.push(name);
+      }
+    }
+    return newlyUnlocked;
+  }
+
+  clearSessionUnlockedTools(sessionId: string): void {
+    this.unlockedBySession.delete(sessionId);
+  }
 
   register<TInput>(tool: ToolDefinition<TInput>): void {
     this.tools.set(tool.name, tool as ToolDefinition<unknown>);
@@ -73,8 +121,48 @@ export class ToolRegistry {
     return all.filter((t) => !t.profiles || t.profiles.includes(profile));
   }
 
-  toProviderSpecs(profile?: AgentProfileId): ProviderToolSpec[] {
-    return this.list(profile).map((t) => ({
+  searchCatalog(
+    profile: AgentProfileId | undefined,
+    query: string,
+    sessionId?: string,
+  ): Array<{
+    name: string;
+    verb: string;
+    description: string;
+    category: string;
+    risk: string;
+    unlocked: boolean;
+  }> {
+    const q = query.trim().toLowerCase();
+    const tokens = q && q !== "*" ? q.split(/\s+/).filter(Boolean) : [];
+    const unlockedSet = sessionId ? this.unlockedBySession.get(sessionId) : undefined;
+
+    return this.list(profile)
+      .filter((t) => {
+        if (tokens.length === 0) return true;
+        const haystack = `${t.name} ${t.verb} ${t.category} ${t.description}`.toLowerCase();
+        return tokens.every((tok) => haystack.includes(tok));
+      })
+      .map((t) => ({
+        name: t.name,
+        verb: t.verb,
+        description: t.description,
+        category: t.category,
+        risk: t.risk,
+        unlocked:
+          !this.progressiveEnabled ||
+          this.coreToolNames.has(t.name) ||
+          Boolean(unlockedSet?.has(t.name)),
+      }));
+  }
+
+  toProviderSpecs(profile?: AgentProfileId, sessionId?: string): ProviderToolSpec[] {
+    const unlockedSet = sessionId ? this.unlockedBySession.get(sessionId) : undefined;
+    const tools = this.list(profile).filter((t) => {
+      if (!this.progressiveEnabled) return true;
+      return this.coreToolNames.has(t.name) || Boolean(unlockedSet?.has(t.name));
+    });
+    return tools.map((t) => ({
       name: t.name,
       description: t.description,
       inputSchema: t.inputSchema,

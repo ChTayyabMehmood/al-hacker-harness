@@ -5,7 +5,7 @@ import {
   type AgentProfileId,
   type CodingMode,
   type HarnessConfig,
-  loadConfig,
+  loadLayeredConfig,
   saveConfig,
 } from "../config/schema.ts";
 import {
@@ -22,7 +22,13 @@ import {
 } from "../infrastructure/database/sqlite.ts";
 import { createLogger, type AppLogger } from "../infrastructure/logging/logger.ts";
 import { HarnessError } from "../shared/errors.ts";
+import { discoverCustomAgents, type ResolvedCustomAgent } from "./agent/custom-agents.ts";
 import { executeAgentRun, type RunResult } from "./agent/loop.ts";
+import {
+  type CustomCommandSpec,
+  discoverCustomCommands,
+  expandCustomCommand,
+} from "./commands/custom.ts";
 import { ContextAssembler, type ContextInspection } from "./context/assembler.ts";
 import { compactSessionContext, type CompactionResult } from "./context/compactor.ts";
 import { RuntimeEventDispatcher, type RuntimeEventListener } from "./events/dispatcher.ts";
@@ -47,6 +53,7 @@ import { BackgroundProcessManager } from "../infrastructure/process/bg-manager.t
 import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
 import { askUserTool } from "./tools/builtin/ask-user.ts";
 import { createBgProcessTools } from "./tools/builtin/bg-process.ts";
+import { createDiscoverToolsTool } from "./tools/builtin/discover-tools.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
 import { editTool } from "./tools/builtin/edit.ts";
 import {
@@ -90,6 +97,8 @@ import { ToolExecutor, ToolRegistry } from "./tools/registry.ts";
 import type { ArtifactStoreRef, ToolDefinition } from "./tools/types.ts";
 
 export interface HarnessRuntimeOptions {
+  workspaceRoot?: string;
+  userDataDir?: string;
   dbPath?: string;
   configPath?: string;
   artifactDir?: string;
@@ -134,6 +143,8 @@ export class HarnessRuntime {
   public readonly db: HarnessDatabase;
   public readonly config: HarnessConfig;
   public readonly configPath?: string;
+  public readonly workspaceRoot: string;
+  public readonly userDataDir: string;
   public readonly credentials: CredentialStore;
   public readonly events: RuntimeEventDispatcher;
   public readonly permissions: PermissionEngine;
@@ -156,8 +167,10 @@ export class HarnessRuntime {
   private readonly completedResults = new Map<string, RunResult>();
 
   constructor(options: HarnessRuntimeOptions = {}) {
+    this.workspaceRoot = resolve(options.workspaceRoot ?? process.cwd());
+    this.userDataDir = resolve(options.userDataDir ?? getDefaultDataDir());
     this.configPath = options.configPath;
-    this.config = options.config ?? loadConfig(options.configPath);
+    this.config = options.config ?? loadLayeredConfig(this.workspaceRoot, options.configPath);
     this.credentials = options.credentials ?? new LocalCredentialStore();
     this.logger = options.logger ?? createLogger({ destination: "silent" });
     this.db = new HarnessDatabase(options.dbPath);
@@ -167,6 +180,7 @@ export class HarnessRuntime {
     this.permissions = new PermissionEngine();
     this.providers = new ProviderRegistry();
     this.tools = new ToolRegistry();
+    this.tools.configureProgressiveDiscovery(this.config.progressiveTools);
     this.checkpoints = new CheckpointManager(this.db);
     this.executor = new ToolExecutor(this.tools, this.permissions, this.events, {
       onBeforeMutate: (sessionId, runId, workspaceRoot, canonicalPaths) => {
@@ -186,10 +200,14 @@ export class HarnessRuntime {
     this.bgProcesses = new BackgroundProcessManager(this.db, { logDir: bgLogDir });
 
     const defaultSkillRoots = options.skillRoots ?? [
-      { path: resolve(process.cwd(), "skills"), trusted: true },
-      { path: join(getDefaultDataDir(), "skills"), trusted: false },
+      { path: resolve(this.workspaceRoot, "skills"), trusted: true },
+      { path: join(this.workspaceRoot, ".alhacker", "skills"), trusted: false },
+      { path: join(this.userDataDir, "skills"), trusted: false },
     ];
     this.skills = new SkillEngine({ roots: defaultSkillRoots });
+    for (const disabledId of this.config.disabledSkills ?? []) {
+      this.skills.setEnabled(disabledId, false);
+    }
     this.memory = new MemoryManager(this.db);
     this.context = new ContextAssembler(this.db, this.skills, this.memory);
     this.mcp = new McpManager(this.config.mcpServers);
@@ -225,6 +243,7 @@ export class HarnessRuntime {
       this.tools.register(todoTool);
       this.tools.register(askUserTool);
       this.tools.register(createSkillTool(this.skills));
+      this.tools.register(createDiscoverToolsTool(this.tools));
       this.tools.register(createReadArtifactTool(this.artifactStore));
       this.tools.register(mkdirTool);
       this.tools.register(moveTool);
@@ -258,6 +277,7 @@ export class HarnessRuntime {
           providers: this.providers,
           parentTools: this.tools,
           budgets: this.config.budgets,
+          getCustomAgents: (root) => this.listCustomAgentsMap(root),
         }),
       );
     }
@@ -349,6 +369,7 @@ export class HarnessRuntime {
       throw new HarnessError("CONFLICT", "Cannot delete a session while a run is active");
     }
     this.permissions.clearSessionRules(sessionId);
+    this.tools.clearSessionUnlockedTools(sessionId);
     this.artifactStore.deleteSessionArtifacts(sessionId);
     return this.db.deleteSession(sessionId);
   }
@@ -658,6 +679,48 @@ export class HarnessRuntime {
 
   listDelegatedTasks(sessionId?: string) {
     return this.db.listTasks(sessionId);
+  }
+
+  setSkillEnabled(skillId: string, enabled: boolean, persist = true): boolean {
+    const ok = this.skills.setEnabled(skillId, enabled);
+    if (!ok) return false;
+    if (persist) {
+      const current = new Set(this.config.disabledSkills ?? []);
+      if (enabled) {
+        current.delete(skillId);
+      } else {
+        current.add(skillId);
+      }
+      this.config.disabledSkills = [...current];
+      saveConfig(this.config, this.configPath);
+    }
+    return true;
+  }
+
+  listCustomAgentsMap(workspaceRoot = this.workspaceRoot): Map<string, ResolvedCustomAgent> {
+    return discoverCustomAgents(this.config.customAgents, workspaceRoot, this.userDataDir);
+  }
+
+  listCustomAgents(workspaceRoot = this.workspaceRoot): ResolvedCustomAgent[] {
+    return [...this.listCustomAgentsMap(workspaceRoot).values()];
+  }
+
+  listCustomCommands(workspaceRoot = this.workspaceRoot): CustomCommandSpec[] {
+    return discoverCustomCommands(workspaceRoot, this.userDataDir);
+  }
+
+  resolveCustomCommand(
+    name: string,
+    args = "",
+    workspaceRoot = this.workspaceRoot,
+  ): { spec: CustomCommandSpec; expandedPrompt: string } | undefined {
+    const clean = name.replace(/^\//, "").trim().toLowerCase();
+    const spec = this.listCustomCommands(workspaceRoot).find((c) => c.name === clean);
+    if (!spec) return undefined;
+    return {
+      spec,
+      expandedPrompt: expandCustomCommand(spec, args),
+    };
   }
 
   listCheckpoints(sessionId: string) {

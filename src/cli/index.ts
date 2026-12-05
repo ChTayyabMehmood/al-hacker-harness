@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
 import { resolve } from "node:path";
-import { SkillEngine } from "../core/skills/engine.ts";
+import { installSkillFromDir, validateSkillDir } from "../core/skills/engine.ts";
 import { HarnessRuntime } from "../core/runtime.ts";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
 import { HARNESS_CLI_NAME, HARNESS_VERSION } from "../shared/version.ts";
@@ -189,27 +189,180 @@ sessionsCmd
     }
   });
 
-const skillsCmd = program.command("skills").description("Inspect runtime skills");
+const skillsCmd = program.command("skills").description("Inspect and manage runtime skills");
 skillsCmd
   .command("list")
   .description("List discovered skills")
   .option("--json", "Emit JSON")
   .action((opts: { json?: boolean }) => {
-    const engine = new SkillEngine({
-      roots: [
-        { path: resolve(process.cwd(), "skills"), trusted: true },
-        { path: resolve(getDefaultDataDir(), "skills"), trusted: false },
-      ],
-    });
-    const list = engine.list();
-    if (opts.json) {
-      process.stdout.write(`${JSON.stringify(list)}\n`);
-    } else if (list.length === 0) {
-      process.stdout.write("No skills found.\n");
-    } else {
-      for (const sk of list) {
-        process.stdout.write(`${sk.id}  [${sk.status}]  ${sk.description}\n`);
+    const rt = new HarnessRuntime();
+    try {
+      const list = rt.skills.list();
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(list)}\n`);
+      } else if (list.length === 0) {
+        process.stdout.write("No skills found.\n");
+      } else {
+        for (const sk of list) {
+          process.stdout.write(
+            `${sk.id}  [${sk.status}${sk.trusted ? "" : ", untrusted"}]  ${sk.description}\n`,
+          );
+        }
       }
+    } finally {
+      rt.close();
+    }
+  });
+
+skillsCmd
+  .command("inspect")
+  .description("Inspect a skill definition, references, and scripts")
+  .argument("<skillId>", "Skill identifier")
+  .option("--json", "Emit JSON")
+  .action((skillId: string, opts: { json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const entry = rt.skills.get(skillId);
+      if (!entry) {
+        process.stderr.write(`Skill not found: ${skillId}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(entry)}\n`);
+      } else {
+        process.stdout.write(
+          `id=${entry.id}\nname=${entry.name}\nstatus=${entry.status}\ntrusted=${entry.trusted}\ndescription=${entry.description}\nreferences=${(entry.references ?? []).join(", ") || "none"}\nscripts=${(entry.scripts ?? []).join(", ") || "none"}\n`,
+        );
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+skillsCmd
+  .command("enable")
+  .description("Enable a disabled skill")
+  .argument("<skillId>", "Skill identifier")
+  .action((skillId: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const ok = rt.setSkillEnabled(skillId, true, true);
+      if (!ok) {
+        process.stderr.write(`Skill not found: ${skillId}\n`);
+        process.exitCode = 1;
+      } else {
+        process.stdout.write(`Enabled skill "${skillId}"\n`);
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+skillsCmd
+  .command("disable")
+  .description("Disable a skill cleanly in config")
+  .argument("<skillId>", "Skill identifier")
+  .action((skillId: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const ok = rt.setSkillEnabled(skillId, false, true);
+      if (!ok) {
+        process.stderr.write(`Skill not found: ${skillId}\n`);
+        process.exitCode = 1;
+      } else {
+        process.stdout.write(`Disabled skill "${skillId}"\n`);
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+skillsCmd
+  .command("validate")
+  .description("Validate a local skill directory structure and SKILL.md frontmatter")
+  .argument("<dir>", "Path to skill directory")
+  .option("--json", "Emit JSON")
+  .action((dir: string, opts: { json?: boolean }) => {
+    const res = validateSkillDir(dir);
+    if (opts.json) {
+      process.stdout.write(`${JSON.stringify(res)}\n`);
+    } else if (!res.ok) {
+      process.stderr.write(`Invalid skill: ${res.error}\n`);
+    } else {
+      process.stdout.write(
+        `Valid skill "${res.id}" (${res.references.length} refs, ${res.scripts.length} scripts)\n`,
+      );
+    }
+    if (!res.ok) process.exitCode = 1;
+  });
+
+skillsCmd
+  .command("install")
+  .description(
+    "Install a validated local skill directory into user data skills/ (marked untrusted)",
+  )
+  .argument("<sourceDir>", "Path to source skill directory")
+  .option("--json", "Emit JSON")
+  .action((sourceDir: string, opts: { json?: boolean }) => {
+    const targetRoot = resolve(getDefaultDataDir(), "skills");
+    const installed = installSkillFromDir(sourceDir, targetRoot);
+    if (opts.json) {
+      process.stdout.write(`${JSON.stringify(installed)}\n`);
+    } else {
+      process.stdout.write(
+        `Installed skill "${installed.id}" to ${installed.installedPath} (trusted=${installed.trusted}, scripts=${installed.scripts.length})\n`,
+      );
+    }
+  });
+
+const commandsCmd = program
+  .command("commands")
+  .description("Inspect custom Markdown slash commands");
+commandsCmd
+  .command("list")
+  .description("List discovered .alhacker/commands/*.md and user commands")
+  .option("--json", "Emit JSON")
+  .action((opts: { json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const cmds = rt.listCustomCommands();
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(cmds)}\n`);
+      } else if (cmds.length === 0) {
+        process.stdout.write("No custom markdown commands found.\n");
+      } else {
+        for (const c of cmds) {
+          process.stdout.write(`/${c.name}  [${c.source}]  ${c.description}\n`);
+        }
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+const agentsCmd = program.command("agents").description("Inspect built-in and custom subagents");
+agentsCmd
+  .command("list")
+  .description("List custom agent profiles from config and .alhacker/agents/*.md")
+  .option("--json", "Emit JSON")
+  .action((opts: { json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const agents = rt.listCustomAgents();
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(agents)}\n`);
+      } else if (agents.length === 0) {
+        process.stdout.write("No custom agent profiles configured.\n");
+      } else {
+        for (const a of agents) {
+          process.stdout.write(
+            `${a.id}  [${a.source}, ${a.readOnly ? "read-only" : "write-capable"}]  ${a.description}\n`,
+          );
+        }
+      }
+    } finally {
+      rt.close();
     }
   });
 

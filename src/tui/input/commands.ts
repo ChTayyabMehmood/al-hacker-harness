@@ -15,6 +15,7 @@ export type CanonicalSlashCommand =
   | "/fork"
   | "/tasks"
   | "/skills"
+  | "/commands"
   | "/tools"
   | "/mcp"
   | "/context"
@@ -111,6 +112,12 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
     command: "/skills",
     aliases: [],
     description: "Inspect and manage runtime skills",
+    available: true,
+  },
+  {
+    command: "/commands",
+    aliases: [],
+    description: "List project & user custom Markdown commands",
     available: true,
   },
   {

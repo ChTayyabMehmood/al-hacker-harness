@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "tests/**", "scripts/**", "*.json", "!bun.lock"]
+    "includes": ["src/**", "tests/**", "scripts/**", "benchmarks/**", "*.json", "!bun.lock"]
   },
   "formatter": {
     "enabled": true,

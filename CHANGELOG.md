@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+### Phase 5 — Self-Development Candidate
+- Added `bun run build:exe` compiling standalone host binary `dist/alhacker`.
+- Added 20-task coding benchmark suite (`benchmarks/tasks.json`, `benchmarks/runner.ts`) covering all 8 engineering categories (`20/20` mock pass).
+- Added own-repository dogfooding E2E test (`tests/e2e/self-development.test.ts`), `docs/SELF_DEVELOPMENT.md`, and `documentation`, `release-engineering`, and `reference-research` dev skills.
+
 ### Phase 4 — Core Ink & Ember TUI (v0.4 self-development candidate)
-- Implemented OpenTUI + React Ink & Ember terminal interface (`src/tui/`): centralized palette tokens, Unicode/ASCII fallback glyphs, reduced-motion support, and `NO_COLOR` compliance.
-- Implemented idempotent `applyRuntimeEvent` projection (`UI01–UI18`), `WelcomeView`, `ConversationView` (inline approval, collapsed/expanded thinking, live plan steps, tool rows, stopped/partial outcomes), `StatusLine`, and `OverlayHost` (`/connect`, `/models`, `/agents`, `/sessions`, `/skills`, `/tools`, `/mcp`, `/context`, `/memory`, `/permissions`, `/stats`, `/doctor`, `/help`, diff viewer, tool log detail, command palette).
-- Added interactive bare `alhacker` CLI entrypoint with `--no-unicode`, `--reduced-motion`, `--no-color`, `--session`, and `--cwd`.
-- Added `scripts/build.ts` to bundle OpenTUI native assets cleanly for host platform.
+- Implemented OpenTUI + React Ink & Ember terminal interface (`src/tui/`) covering `UI01–UI18`.
 
 ### Phase 3 — Sessions, Context, and Skills (v0.3 coding beta)
 - Added `ContextAssembler`, safe compaction, `SkillEngine` with 8 runtime skills, FTS5 `MemoryManager`, and session/skill CLI commands.

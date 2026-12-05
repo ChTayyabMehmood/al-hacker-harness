@@ -1,0 +1,460 @@
+[
+  {
+    "id": "bench-01-bugfix-math",
+    "category": "bug_fixing",
+    "title": "Fix off-by-one bug in range helper and pass tests",
+    "prompt": "Inspect src/range.ts and tests/range.test.ts, fix the failing test, and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "src/range.ts": "export function range(start: number, end: number): number[] {\n  const out: number[] = [];\n  for (let i = start; i < end; i += 1) out.push(i);\n  return out;\n}\n",
+      "tests/range.test.ts": "import { expect, test } from \"bun:test\";\nimport { range } from \"../src/range.ts\";\ntest(\"inclusive range\", () => expect(range(1, 3)).toEqual([1, 2, 3]));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      { "toolName": "read", "input": { "path": "src/range.ts" } },
+      {
+        "toolName": "edit",
+        "input": { "path": "src/range.ts", "oldText": "i < end", "newText": "i <= end" }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-02-bugfix-json",
+    "category": "bug_fixing",
+    "title": "Handle empty input safely in JSON parser helper",
+    "prompt": "Fix safeJsonParse in src/parse.ts so empty strings return null instead of throwing.",
+    "mode": "build",
+    "files": {
+      "src/parse.ts": "export function safeJsonParse(raw: string): unknown {\n  return JSON.parse(raw);\n}\n",
+      "tests/parse.test.ts": "import { expect, test } from \"bun:test\";\nimport { safeJsonParse } from \"../src/parse.ts\";\ntest(\"empty\", () => expect(safeJsonParse(\"  \")).toBeNull());\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "src/parse.ts",
+          "oldText": "  return JSON.parse(raw);",
+          "newText": "  if (!raw.trim()) return null;\n  return JSON.parse(raw);"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-03-bugfix-slug",
+    "category": "bug_fixing",
+    "title": "Collapse repeated hyphens in slugify",
+    "prompt": "Update src/slug.ts so slugify collapses multiple spaces/hyphens cleanly.",
+    "mode": "build",
+    "files": {
+      "src/slug.ts": "export function slugify(s: string): string {\n  return s.trim().toLowerCase().replace(/ /g, \"-\");\n}\n",
+      "tests/slug.test.ts": "import { expect, test } from \"bun:test\";\nimport { slugify } from \"../src/slug.ts\";\ntest(\"slug\", () => expect(slugify(\"Hello   World!\")).toBe(\"hello-world\"));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "src/slug.ts",
+          "oldText": "  return s.trim().toLowerCase().replace(/ /g, \"-\");",
+          "newText": "  return s.trim().toLowerCase().replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\");"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-04-bugfix-async",
+    "category": "bug_fixing",
+    "title": "Await async sum helper in caller",
+    "prompt": "Fix the missing await in src/total.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/total.ts": "export async function fetchNum(): Promise<number> { return 21; }\nexport async function doubled(): Promise<number> { return (fetchNum() as unknown as number) * 2; }\n",
+      "tests/total.test.ts": "import { expect, test } from \"bun:test\";\nimport { doubled } from \"../src/total.ts\";\ntest(\"doubled\", async () => expect(await doubled()).toBe(42));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "src/total.ts",
+          "oldText": "(fetchNum() as unknown as number)",
+          "newText": "(await fetchNum())"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-05-bugfix-dedupe",
+    "category": "bug_fixing",
+    "title": "Preserve insertion order in dedupe",
+    "prompt": "Fix dedupe in src/dedupe.ts to return unique items in original order.",
+    "mode": "build",
+    "files": {
+      "src/dedupe.ts": "export function dedupe<T>(items: T[]): T[] {\n  return [...new Set(items)].reverse();\n}\n",
+      "tests/dedupe.test.ts": "import { expect, test } from \"bun:test\";\nimport { dedupe } from \"../src/dedupe.ts\";\ntest(\"order\", () => expect(dedupe([3, 1, 3, 2])).toEqual([3, 1, 2]));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "src/dedupe.ts",
+          "oldText": "[...new Set(items)].reverse()",
+          "newText": "[...new Set(items)]"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-06-feature-clamp",
+    "category": "feature_implementation",
+    "title": "Implement clamp utility function",
+    "prompt": "Export clamp(value, min, max) from src/math.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/math.ts": "export function add(a: number, b: number): number { return a + b; }\n",
+      "tests/math.test.ts": "import { expect, test } from \"bun:test\";\nimport { clamp } from \"../src/math.ts\";\ntest(\"clamp\", () => {\n  expect(clamp(5, 0, 10)).toBe(5);\n  expect(clamp(-2, 0, 10)).toBe(0);\n  expect(clamp(15, 0, 10)).toBe(10);\n});\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "src/math.ts",
+          "oldText": "export function add(a: number, b: number): number { return a + b; }",
+          "newText": "export function add(a: number, b: number): number { return a + b; }\nexport function clamp(value: number, min: number, max: number): number {\n  return Math.min(max, Math.max(min, value));\n}"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-07-feature-lru",
+    "category": "feature_implementation",
+    "title": "Add capacity-bounded cache set/get",
+    "prompt": "Implement MiniCache(capacity) in src/cache.ts with get/set evicting oldest entry.",
+    "mode": "build",
+    "files": {
+      "src/cache.ts": "export class MiniCache {\n  constructor(private readonly cap: number) {}\n}\n",
+      "tests/cache.test.ts": "import { expect, test } from \"bun:test\";\nimport { MiniCache } from \"../src/cache.ts\";\ntest(\"evicts\", () => {\n  const c = new MiniCache(2);\n  c.set(\"a\", 1); c.set(\"b\", 2); c.set(\"c\", 3);\n  expect(c.get(\"a\")).toBeUndefined();\n  expect(c.get(\"c\")).toBe(3);\n});\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/cache.ts",
+          "content": "export class MiniCache {\n  private map = new Map<string, number>();\n  constructor(private readonly cap: number) {}\n  get(k: string): number | undefined { return this.map.get(k); }\n  set(k: string, v: number): void {\n    if (this.map.has(k)) this.map.delete(k);\n    this.map.set(k, v);\n    if (this.map.size > this.cap) {\n      const oldest = this.map.keys().next().value;\n      if (oldest !== undefined) this.map.delete(oldest);\n    }\n  }\n}\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-08-feature-chunk",
+    "category": "feature_implementation",
+    "title": "Implement array chunking function",
+    "prompt": "Export chunk(arr, size) in src/array.ts.",
+    "mode": "build",
+    "files": {
+      "src/array.ts": "export {};\n",
+      "tests/array.test.ts": "import { expect, test } from \"bun:test\";\nimport { chunk } from \"../src/array.ts\";\ntest(\"chunk\", () => expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/array.ts",
+          "content": "export function chunk<T>(arr: T[], size: number): T[][] {\n  const out: T[][] = [];\n  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));\n  return out;\n}\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-09-feature-retry",
+    "category": "feature_implementation",
+    "title": "Add bounded retry helper",
+    "prompt": "Implement retry(fn, attempts) in src/retry.ts.",
+    "mode": "build",
+    "files": {
+      "src/retry.ts": "export {};\n",
+      "tests/retry.test.ts": "import { expect, test } from \"bun:test\";\nimport { retry } from \"../src/retry.ts\";\ntest(\"retry\", async () => {\n  let n = 0;\n  const res = await retry(async () => { n += 1; if (n < 3) throw new Error(\"fail\"); return \"ok\"; }, 3);\n  expect(res).toBe(\"ok\");\n});\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/retry.ts",
+          "content": "export async function retry<T>(fn: () => Promise<T>, attempts: number): Promise<T> {\n  let lastErr: unknown;\n  for (let i = 0; i < attempts; i += 1) {\n    try { return await fn(); } catch (err) { lastErr = err; }\n  }\n  throw lastErr;\n}\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-10-feature-env",
+    "category": "feature_implementation",
+    "title": "Implement dotenv line parser",
+    "prompt": "Implement parseEnv(text) in src/env.ts ignoring comments and blank lines.",
+    "mode": "build",
+    "files": {
+      "src/env.ts": "export {};\n",
+      "tests/env.test.ts": "import { expect, test } from \"bun:test\";\nimport { parseEnv } from \"../src/env.ts\";\ntest(\"parseEnv\", () => expect(parseEnv(\"# comment\\nA=1\\nB=two\\n\")).toEqual({ A: \"1\", B: \"two\" }));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/env.ts",
+          "content": "export function parseEnv(text: string): Record<string, string> {\n  const out: Record<string, string> = {};\n  for (const raw of text.split(/\\r?\\n/)) {\n    const line = raw.trim();\n    if (!line || line.startsWith(\"#\")) continue;\n    const idx = line.indexOf(\"=\");\n    if (idx !== -1) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();\n  }\n  return out;\n}\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-11-refactor-extract",
+    "category": "refactoring",
+    "title": "Extract shared formatting helper across two functions",
+    "prompt": "Refactor src/format.ts to extract a shared currency helper while keeping tests passing.",
+    "mode": "build",
+    "files": {
+      "src/format.ts": "export function formatTotal(n: number): string { return `$${n.toFixed(2)}`; }\nexport function formatTax(n: number): string { return `$${n.toFixed(2)}`; }\n",
+      "tests/format.test.ts": "import { expect, test } from \"bun:test\";\nimport { formatTotal, formatTax } from \"../src/format.ts\";\ntest(\"fmt\", () => { expect(formatTotal(3)).toBe(\"$3.00\"); expect(formatTax(1.5)).toBe(\"$1.50\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/format.ts",
+          "content": "function usd(n: number): string { return `$${n.toFixed(2)}`; }\nexport const formatTotal = usd;\nexport const formatTax = usd;\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-12-refactor-rename",
+    "category": "refactoring",
+    "title": "Rename exported symbol across two files cleanly",
+    "prompt": "Rename computeScore to calculateScore in src/score.ts and tests/score.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/score.ts": "export function computeScore(x: number): number { return x * 10; }\n",
+      "tests/score.test.ts": "import { expect, test } from \"bun:test\";\nimport { computeScore } from \"../src/score.ts\";\ntest(\"score\", () => expect(computeScore(2)).toBe(20));\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "apply_patch",
+        "input": {
+          "operations": [
+            {
+              "path": "src/score.ts",
+              "action": "modify",
+              "hunks": [{ "oldText": "computeScore", "newText": "calculateScore" }]
+            },
+            {
+              "path": "tests/score.test.ts",
+              "action": "modify",
+              "hunks": [
+                {
+                  "oldText": "import { computeScore } from \"../src/score.ts\";\ntest(\"score\", () => expect(computeScore(2)).toBe(20));",
+                  "newText": "import { calculateScore } from \"../src/score.ts\";\ntest(\"score\", () => expect(calculateScore(2)).toBe(20));"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-13-refactor-guard",
+    "category": "refactoring",
+    "title": "Convert nested conditionals to early returns",
+    "prompt": "Simplify validateUser in src/user.ts using early returns.",
+    "mode": "build",
+    "files": {
+      "src/user.ts": "export function validateUser(name?: string): boolean {\n  if (name) { if (name.trim().length > 0) { return true; } }\n  return false;\n}\n",
+      "tests/user.test.ts": "import { expect, test } from \"bun:test\";\nimport { validateUser } from \"../src/user.ts\";\ntest(\"u\", () => { expect(validateUser(\"a\")).toBe(true); expect(validateUser(\"\")).toBe(false); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/user.ts",
+          "content": "export function validateUser(name?: string): boolean {\n  if (!name) return false;\n  return name.trim().length > 0;\n}\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-14-app-cli",
+    "category": "application_creation",
+    "title": "Create small word-counter module and test",
+    "prompt": "Create src/wc.ts exporting countWords(text) and tests/wc.test.ts.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"wc-app\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/wc.ts",
+          "content": "export function countWords(text: string): number {\n  const t = text.trim();\n  return t ? t.split(/\\s+/).length : 0;\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/wc.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { countWords } from \"../src/wc.ts\";\ntest(\"wc\", () => expect(countWords(\"one two  three\")).toBe(3));\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-15-app-todo-store",
+    "category": "application_creation",
+    "title": "Create in-memory TodoStore and test",
+    "prompt": "Create src/store.ts with add/toggle/list and tests/store.test.ts.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"todo-app\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/store.ts",
+          "content": "export class TodoStore {\n  private items: Array<{ id: number; title: string; done: boolean }> = [];\n  add(title: string) { const item = { id: this.items.length + 1, title, done: false }; this.items.push(item); return item; }\n  toggle(id: number) { const it = this.items.find(i => i.id === id); if (it) it.done = !it.done; }\n  list() { return [...this.items]; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/store.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { TodoStore } from \"../src/store.ts\";\ntest(\"store\", () => { const s = new TodoStore(); const t = s.add(\"ship\"); s.toggle(t.id); expect(s.list()[0]?.done).toBe(true); });\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-16-tests-add",
+    "category": "automated_tests",
+    "title": "Write unit tests for existing divide function",
+    "prompt": "Add tests/div.test.ts covering normal division and divide-by-zero throw.",
+    "mode": "build",
+    "files": {
+      "src/div.ts": "export function divide(a: number, b: number): number {\n  if (b === 0) throw new Error(\"divide by zero\");\n  return a / b;\n}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      { "toolName": "read", "input": { "path": "src/div.ts" } },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/div.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { divide } from \"../src/div.ts\";\ntest(\"divide\", () => { expect(divide(10, 2)).toBe(5); expect(() => divide(1, 0)).toThrow(); });\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-17-tests-edge",
+    "category": "automated_tests",
+    "title": "Add regression test for trimEdges",
+    "prompt": "Add tests/trim.test.ts testing leading/trailing character trimming.",
+    "mode": "build",
+    "files": {
+      "src/trim.ts": "export function trimSlashes(s: string): string { return s.replace(/^\\/+|\\/+$/g, \"\"); }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/trim.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { trimSlashes } from \"../src/trim.ts\";\ntest(\"trim\", () => expect(trimSlashes(\"/a/b/\")).toBe(\"a/b\"));\n"
+        }
+      },
+      { "toolName": "shell", "input": { "command": "bun test" } }
+    ]
+  },
+  {
+    "id": "bench-18-analysis-plan",
+    "category": "repository_analysis",
+    "title": "Inspect codebase in Plan mode and identify bug without mutating",
+    "prompt": "Analyze src/calc.ts in plan mode and report the bug.",
+    "mode": "plan",
+    "files": {
+      "src/calc.ts": "export function mul(a: number, b: number): number { return a + b; }\n"
+    },
+    "acceptanceContains": "src/calc.ts",
+    "mockPlan": [{ "toolName": "read", "input": { "path": "src/calc.ts" } }]
+  },
+  {
+    "id": "bench-19-docs-readme",
+    "category": "documentation",
+    "title": "Document exported functions in README.md",
+    "prompt": "Inspect src/greet.ts and document greet(name) in README.md.",
+    "mode": "build",
+    "files": {
+      "src/greet.ts": "export function greet(name: string): string { return `Hello, ${name}!`; }\n",
+      "README.md": "# Greet\n"
+    },
+    "acceptanceFileContains": { "path": "README.md", "substring": "greet" },
+    "mockPlan": [
+      { "toolName": "read", "input": { "path": "src/greet.ts" } },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "README.md",
+          "content": "# Greet\n\n- `greet(name: string): string` — returns a greeting message.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-20-config-tsconfig",
+    "category": "dependency_config",
+    "title": "Enable strict mode in tsconfig.json",
+    "prompt": "Update tsconfig.json so compilerOptions.strict is true.",
+    "mode": "build",
+    "files": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"strict\": false\n  }\n}\n"
+    },
+    "acceptanceFileContains": { "path": "tsconfig.json", "substring": "\"strict\": true" },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "tsconfig.json",
+          "oldText": "\"strict\": false",
+          "newText": "\"strict\": true"
+        }
+      }
+    ]
+  }
+]

@@ -5,6 +5,7 @@ import { SkillEngine } from "../core/skills/engine.ts";
 import { HarnessRuntime } from "../core/runtime.ts";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
 import { HARNESS_CLI_NAME, HARNESS_VERSION } from "../shared/version.ts";
+import { startInteractiveTui } from "../tui/app.tsx";
 import { runDoctorCommand } from "./commands/doctor.ts";
 import { executeHeadlessRun } from "./commands/run.ts";
 
@@ -13,7 +14,38 @@ const program = new Command();
 program
   .name(HARNESS_CLI_NAME)
   .description("ALHACKER HARNESS — standalone local-first AI agent harness")
-  .version(HARNESS_VERSION);
+  .version(HARNESS_VERSION)
+  .option("--session <sessionId>", "Resume existing session in interactive TUI")
+  .option("--cwd <path>", "Workspace root directory")
+  .option("--no-unicode", "Use ASCII fallback glyphs")
+  .option("--reduced-motion", "Disable spinner and cursor animation")
+  .option("--no-color", "Disable ANSI/hex colors")
+  .action(
+    async (opts: {
+      session?: string;
+      cwd?: string;
+      unicode?: boolean;
+      reducedMotion?: boolean;
+      color?: boolean;
+    }) => {
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        process.stderr.write(
+          'Interactive TUI requires a TTY. Use `alhacker run "<prompt>" --json` for headless execution.\n',
+        );
+        process.exitCode = 2;
+        return;
+      }
+      const runtime = new HarnessRuntime();
+      await startInteractiveTui({
+        runtime,
+        sessionId: opts.session,
+        workspaceRoot: resolve(opts.cwd ?? process.cwd()),
+        unicode: opts.unicode,
+        reducedMotion: opts.reducedMotion,
+        colorMode: opts.color === false ? "none" : undefined,
+      });
+    },
+  );
 
 program
   .command("run")

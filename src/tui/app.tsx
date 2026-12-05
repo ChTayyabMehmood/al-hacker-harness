@@ -1,0 +1,958 @@
+import { createCliRenderer, type KeyEvent } from "@opentui/core";
+import { createRoot, useKeyboard, useTerminalDimensions } from "@opentui/react";
+import type React from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AgentProfileId } from "../config/schema.ts";
+import type { RuntimeEvent } from "../core/events/types.ts";
+import type { HarnessRuntime } from "../core/runtime.ts";
+import { runSubprocess } from "../infrastructure/process/runner.ts";
+import { ConversationView } from "./components/ConversationView.tsx";
+import { StatusLine } from "./components/StatusLine.tsx";
+import { WelcomeView } from "./components/WelcomeView.tsx";
+import {
+  SLASH_COMMANDS,
+  completeSlashCommands,
+  fuzzyWorkspaceFiles,
+  matchSlashCommand,
+} from "./input/commands.ts";
+import { OverlayHost, type OverlayKind } from "./overlays/OverlayHost.tsx";
+import { applyRuntimeEvent, createInitialTuiState, type TuiState } from "./state/projection.ts";
+import { getGlyphs } from "./theme/glyphs.ts";
+import { type ColorMode, resolveSemanticTheme } from "./theme/tokens.ts";
+
+export interface AppShellProps {
+  runtime: HarnessRuntime;
+  initialSessionId?: string;
+  workspaceRoot: string;
+  gitBranch?: string;
+  unicode?: boolean;
+  reducedMotion?: boolean;
+  colorMode?: ColorMode;
+  onExit?: () => void;
+}
+
+export function AppShell({
+  runtime,
+  initialSessionId,
+  workspaceRoot,
+  gitBranch,
+  unicode = true,
+  reducedMotion = false,
+  colorMode = "auto",
+  onExit,
+}: AppShellProps): React.ReactNode {
+  const { width: termW, height: termH } = useTerminalDimensions();
+  const width = Math.max(24, termW || 80);
+  const height = Math.max(12, termH || 24);
+
+  const theme = useMemo(
+    () =>
+      resolveSemanticTheme({
+        colorMode,
+        useDefaultBackground: runtime.config.ui.useDefaultBackground,
+      }),
+    [colorMode, runtime.config.ui.useDefaultBackground],
+  );
+  const glyphs = useMemo(() => getGlyphs(unicode), [unicode]);
+
+  const initialSession = useMemo(() => {
+    if (initialSessionId) {
+      return runtime.resumeSession(initialSessionId);
+    }
+    return runtime.createSession({ workspaceRoot });
+  }, [initialSessionId, runtime, workspaceRoot]);
+
+  const [tuiState, setTuiState] = useState<TuiState>(() =>
+    createInitialTuiState({
+      sessionId: initialSession.id,
+      sessionTitle: initialSession.title,
+      workspaceRoot: initialSession.workspaceRoot,
+      profile: initialSession.profile,
+      mode: initialSession.mode,
+      providerId: initialSession.providerId,
+      modelId: initialSession.modelId,
+      providerConfigured:
+        initialSession.providerId === "mock" ||
+        runtime.credentials.getStatus(initialSession.providerId).configured,
+      outputReserveTokens: runtime.config.budgets.outputReserveTokens,
+    }),
+  );
+
+  const [draft, setDraft] = useState("");
+  const [inputHistory, setInputHistory] = useState<string[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<number>(-1);
+  const [overlay, setOverlay] = useState<OverlayKind>({ kind: "none" });
+  const [expandedThinking, setExpandedThinking] = useState(false);
+  const [expandedToolId, setExpandedToolId] = useState<string | undefined>(undefined);
+  const [spinnerFrame, setSpinnerFrame] = useState(0);
+  const [slashMatchesIdx, setSlashMatchesIdx] = useState(0);
+  const [fileMatchesIdx, setFileMatchesIdx] = useState(0);
+
+  const stateRef = useRef(tuiState);
+  stateRef.current = tuiState;
+
+  useEffect(() => {
+    const unsub = runtime.subscribeToEvents((ev: RuntimeEvent) => {
+      setTuiState((prev) => {
+        if (ev.sessionId !== prev.sessionId) return prev;
+        return applyRuntimeEvent(prev, ev);
+      });
+    });
+    return unsub;
+  }, [runtime]);
+
+  useEffect(() => {
+    if (reducedMotion || tuiState.runState === "IDLE") return;
+    const timer = setInterval(() => {
+      setSpinnerFrame((f) => (f + 1) % glyphs.runningFrames.length);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [reducedMotion, tuiState.runState, glyphs.runningFrames.length]);
+
+  const pushSystemMessage = useCallback(
+    (text: string, tone: "info" | "warning" | "error" = "info") => {
+      setTuiState((prev) => ({
+        ...prev,
+        entries: [
+          ...prev.entries,
+          { kind: "system", id: `sys_${Date.now()}_${Math.random()}`, text, tone },
+        ],
+      }));
+    },
+    [],
+  );
+
+  const openOverlayForCommand = useCallback(
+    async (cmd: string) => {
+      const s = stateRef.current;
+      switch (cmd) {
+        case "/connect":
+          setOverlay({ kind: "connect_provider", selectedIdx: 0 });
+          return;
+        case "/models": {
+          const models = await runtime.listModels();
+          setOverlay({ kind: "models", models, selectedIdx: 0 });
+          return;
+        }
+        case "/agents":
+          setOverlay({ kind: "agents", selectedIdx: s.profile === "coding" ? 0 : 1 });
+          return;
+        case "/plan": {
+          if (s.runState !== "IDLE") {
+            pushSystemMessage(
+              "Cannot change mode while a run is active. Esc to cancel first.",
+              "warning",
+            );
+            return;
+          }
+          const updated = runtime.updateSessionDefaults(s.sessionId, {
+            profile: "coding",
+            mode: "plan",
+          });
+          setTuiState((p) => ({ ...p, profile: updated.profile, mode: updated.mode }));
+          pushSystemMessage("Switched to Coding · plan mode (read-only).");
+          return;
+        }
+        case "/build": {
+          if (s.runState !== "IDLE") {
+            pushSystemMessage(
+              "Cannot change mode while a run is active. Esc to cancel first.",
+              "warning",
+            );
+            return;
+          }
+          const updated = runtime.updateSessionDefaults(s.sessionId, {
+            profile: "coding",
+            mode: "build",
+          });
+          setTuiState((p) => ({ ...p, profile: updated.profile, mode: updated.mode }));
+          pushSystemMessage("Switched to Coding · build mode.");
+          return;
+        }
+        case "/new": {
+          if (s.runState !== "IDLE") {
+            pushSystemMessage("Cancel the active run before starting a new session.", "warning");
+            return;
+          }
+          const created = runtime.createSession({
+            workspaceRoot: s.workspaceRoot,
+            profile: s.profile,
+            mode: s.mode,
+            providerId: s.providerId,
+            modelId: s.modelId,
+          });
+          setTuiState(
+            createInitialTuiState({
+              sessionId: created.id,
+              sessionTitle: created.title,
+              workspaceRoot: created.workspaceRoot,
+              profile: created.profile,
+              mode: created.mode,
+              providerId: created.providerId,
+              modelId: created.modelId,
+              providerConfigured: s.providerConfigured,
+              outputReserveTokens: runtime.config.budgets.outputReserveTokens,
+            }),
+          );
+          return;
+        }
+        case "/sessions":
+          setOverlay({
+            kind: "sessions",
+            sessions: runtime.listSessions(),
+            query: "",
+            selectedIdx: 0,
+          });
+          return;
+        case "/skills":
+          setOverlay({
+            kind: "skills",
+            skills: runtime.listSkills(s.sessionId, s.profile),
+            selectedIdx: 0,
+          });
+          return;
+        case "/tools":
+          setOverlay({ kind: "tools", tools: runtime.listTools(s.profile), selectedIdx: 0 });
+          return;
+        case "/mcp":
+          setOverlay({
+            kind: "mcp",
+            servers: Object.entries(runtime.config.mcpServers).map(([name, cfg]) => ({
+              name,
+              command: cfg.command,
+              trusted: cfg.trusted,
+              connected: false,
+            })),
+          });
+          return;
+        case "/context":
+          setOverlay({
+            kind: "context",
+            inspection: runtime.inspectContext(s.sessionId, s.usage.contextWindowTokens),
+          });
+          return;
+        case "/compact": {
+          const res = await runtime.compactSession(s.sessionId);
+          pushSystemMessage(
+            res.compacted
+              ? `Compacted ${res.summarizedCount} messages (${res.beforeTokens} -> ${res.afterTokens} est. tokens).`
+              : (res.reason ?? "Nothing to compact."),
+          );
+          return;
+        }
+        case "/memory":
+          setOverlay({
+            kind: "memory",
+            memories: runtime.listMemories({ workspaceRoot: s.workspaceRoot }),
+            selectedIdx: 0,
+          });
+          return;
+        case "/permissions":
+          setOverlay({
+            kind: "permissions",
+            rules: runtime.listPermissions(s.sessionId),
+            selectedIdx: 0,
+          });
+          return;
+        case "/stats":
+          setOverlay({ kind: "stats" });
+          return;
+        case "/doctor":
+          setOverlay({
+            kind: "doctor",
+            report: {
+              ...runtime.getDiagnostics(),
+              ripgrep: Boolean(Bun.which("rg")),
+              git: Boolean(Bun.which("git")),
+            },
+          });
+          return;
+        case "/help":
+          setOverlay({ kind: "help" });
+          return;
+        case "/exit":
+          onExit?.();
+          return;
+      }
+    },
+    [onExit, pushSystemMessage, runtime],
+  );
+
+  const submitPrompt = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+
+      setInputHistory((prev) => [text, ...prev.slice(0, 49)]);
+      setHistoryCursor(-1);
+
+      if (text.startsWith("/")) {
+        const matched = matchSlashCommand(text);
+        if (matched.command) {
+          setDraft("");
+          await openOverlayForCommand(matched.command);
+          return;
+        }
+        pushSystemMessage(
+          `Unknown command "${text.split(" ")[0]}". Type /help for commands.`,
+          "warning",
+        );
+        setDraft("");
+        return;
+      }
+
+      const cur = stateRef.current;
+      if (cur.runState !== "IDLE") {
+        pushSystemMessage("A task is already running. Press Esc to cancel it first.", "warning");
+        return;
+      }
+      if (!cur.providerConfigured) {
+        pushSystemMessage("No provider API key configured. Run /connect first.", "warning");
+        return;
+      }
+
+      setDraft("");
+      // Launch task using interactive deferred approval handler bound to this run.
+      void runtime.submitTask({
+        sessionId: cur.sessionId,
+        prompt: text,
+        approvalHandler: (record, signal) => {
+          const activeRunId = stateRef.current.runId ?? record.runId;
+          return runtime.createDeferredApprovalHandler(cur.sessionId, activeRunId)(record, signal);
+        },
+      });
+    },
+    [openOverlayForCommand, pushSystemMessage, runtime],
+  );
+
+  const activeSlashMatches = useMemo(
+    () => (draft.startsWith("/") && !draft.includes(" ") ? completeSlashCommands(draft) : []),
+    [draft],
+  );
+
+  const atMatch = useMemo(() => {
+    const m = /(?:^|\s)@([^\s]*)$/.exec(draft);
+    if (!m) return undefined;
+    return { query: m[1] ?? "", files: fuzzyWorkspaceFiles(tuiState.workspaceRoot, m[1] ?? "", 6) };
+  }, [draft, tuiState.workspaceRoot]);
+
+  useKeyboard((key: KeyEvent) => {
+    // 1. Ctrl+C always exits cleanly.
+    if (key.ctrl && key.name === "c") {
+      if (stateRef.current.runId) {
+        runtime.cancelTask(stateRef.current.runId);
+      }
+      onExit?.();
+      return;
+    }
+
+    // 2. Overlay focus takes precedence over main view; Esc closes overlay BEFORE cancelling main run.
+    if (overlay.kind !== "none") {
+      if (key.name === "escape") {
+        setOverlay({ kind: "none" });
+        return;
+      }
+      if (overlay.kind === "connect_provider") {
+        const cat = runtime.listProviderCatalog();
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(cat.length - 1, overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "return" || key.name === "enter") {
+          const item = cat[overlay.selectedIdx];
+          if (item?.supported) {
+            setOverlay({
+              kind: "connect_credentials",
+              providerId: item.id,
+              apiKeyInput: "",
+              testing: false,
+              models: [],
+              selectedModelIdx: 0,
+            });
+          }
+        }
+        return;
+      }
+      if (overlay.kind === "connect_credentials") {
+        if (key.name === "backspace") {
+          setOverlay({ ...overlay, apiKeyInput: overlay.apiKeyInput.slice(0, -1) });
+        } else if (key.name === "up" && overlay.models.length > 0) {
+          setOverlay({ ...overlay, selectedModelIdx: Math.max(0, overlay.selectedModelIdx - 1) });
+        } else if (key.name === "down" && overlay.models.length > 0) {
+          setOverlay({
+            ...overlay,
+            selectedModelIdx: Math.min(overlay.models.length - 1, overlay.selectedModelIdx + 1),
+          });
+        } else if (key.name === "return" || key.name === "enter") {
+          if (overlay.models.length > 0) {
+            const chosen = overlay.models[overlay.selectedModelIdx];
+            if (chosen) {
+              runtime.saveDefaultProviderConfig(overlay.providerId, chosen.id);
+              const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
+                providerId: overlay.providerId,
+                modelId: chosen.id,
+              });
+              setTuiState((p) => ({
+                ...p,
+                providerId: updated.providerId,
+                modelId: updated.modelId,
+                providerConfigured: true,
+              }));
+              setOverlay({ kind: "none" });
+              pushSystemMessage(`Connected ${overlay.providerId} (${chosen.id}).`);
+            }
+            return;
+          }
+          if (overlay.apiKeyInput.trim().length > 0) {
+            runtime.credentials.setApiKey(overlay.providerId, overlay.apiKeyInput.trim());
+          }
+          setOverlay({ ...overlay, testing: true, statusMessage: undefined });
+          const prov = runtime.providers.get(overlay.providerId);
+          void prov.validateConnection().then((res) => {
+            setOverlay((curr) =>
+              curr.kind === "connect_credentials"
+                ? {
+                    ...curr,
+                    testing: false,
+                    statusMessage: res.ok ? `✓ ${res.message}` : `✗ ${res.message}`,
+                    models: res.models ?? [],
+                    selectedModelIdx: 0,
+                  }
+                : curr,
+            );
+          });
+        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+          setOverlay({ ...overlay, apiKeyInput: overlay.apiKeyInput + key.sequence });
+        }
+        return;
+      }
+      if (overlay.kind === "agents") {
+        if (key.name === "up") setOverlay({ ...overlay, selectedIdx: 0 });
+        else if (key.name === "down") setOverlay({ ...overlay, selectedIdx: 1 });
+        else if (key.name === "return" || key.name === "enter") {
+          if (stateRef.current.runState !== "IDLE") {
+            pushSystemMessage("Cannot switch agents while a run is active.", "warning");
+            setOverlay({ kind: "none" });
+            return;
+          }
+          const nextProfile: AgentProfileId = overlay.selectedIdx === 0 ? "coding" : "personal";
+          const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
+            profile: nextProfile,
+          });
+          setTuiState((p) => ({ ...p, profile: updated.profile }));
+          setOverlay({ kind: "none" });
+          pushSystemMessage(`Switched agent profile to ${nextProfile}.`);
+        }
+        return;
+      }
+      if (overlay.kind === "models") {
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, overlay.models.length - 1), overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "return" || key.name === "enter") {
+          const m = overlay.models[overlay.selectedIdx];
+          if (m && stateRef.current.runState === "IDLE") {
+            const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
+              providerId: m.providerId,
+              modelId: m.id,
+            });
+            setTuiState((p) => ({
+              ...p,
+              providerId: updated.providerId,
+              modelId: updated.modelId,
+              usage: { ...p.usage, contextWindowTokens: m.contextWindowTokens },
+            }));
+          }
+          setOverlay({ kind: "none" });
+        }
+        return;
+      }
+      if (overlay.kind === "sessions") {
+        if (key.name === "up") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.max(0, overlay.selectedIdx - 1),
+            confirmDeleteId: undefined,
+          });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(
+              Math.max(0, overlay.sessions.length - 1),
+              overlay.selectedIdx + 1,
+            ),
+            confirmDeleteId: undefined,
+          });
+        } else if (key.shift && key.name === "d") {
+          const target = overlay.sessions[overlay.selectedIdx];
+          if (!target) return;
+          if (overlay.confirmDeleteId === target.id) {
+            runtime.deleteSession(target.id);
+            const refreshed = runtime.listSessions(overlay.query);
+            setOverlay({
+              ...overlay,
+              sessions: refreshed,
+              selectedIdx: 0,
+              confirmDeleteId: undefined,
+            });
+          } else {
+            setOverlay({ ...overlay, confirmDeleteId: target.id });
+          }
+        } else if (key.name === "backspace") {
+          const q = overlay.query.slice(0, -1);
+          setOverlay({ ...overlay, query: q, sessions: runtime.listSessions(q), selectedIdx: 0 });
+        } else if (key.name === "return" || key.name === "enter") {
+          const target = overlay.sessions[overlay.selectedIdx];
+          if (target) {
+            setTuiState(
+              createInitialTuiState({
+                sessionId: target.id,
+                sessionTitle: target.title,
+                workspaceRoot: target.workspaceRoot,
+                profile: target.profile,
+                mode: target.mode,
+                providerId: target.providerId,
+                modelId: target.modelId,
+                providerConfigured:
+                  target.providerId === "mock" ||
+                  runtime.credentials.getStatus(target.providerId).configured,
+              }),
+            );
+            setOverlay({ kind: "none" });
+            pushSystemMessage(`Resumed session "${target.title}".`);
+          }
+        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+          const q = overlay.query + key.sequence;
+          setOverlay({ ...overlay, query: q, sessions: runtime.listSessions(q), selectedIdx: 0 });
+        }
+        return;
+      }
+      if (overlay.kind === "skills") {
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, overlay.skills.length - 1), overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "return" || key.name === "enter") {
+          const sk = overlay.skills[overlay.selectedIdx];
+          if (sk) setOverlay({ ...overlay, inspectedId: sk.id });
+        } else if (key.name === "space") {
+          const sk = overlay.skills[overlay.selectedIdx];
+          if (sk) {
+            runtime.skills.setEnabled(sk.id, sk.status === "disabled");
+            setOverlay({
+              ...overlay,
+              skills: runtime.listSkills(stateRef.current.sessionId, stateRef.current.profile),
+            });
+          }
+        }
+        return;
+      }
+      if (overlay.kind === "diff" || overlay.kind === "tool_detail") {
+        if (key.name === "up") {
+          setOverlay({ ...overlay, scrollOffset: Math.max(0, overlay.scrollOffset - 1) });
+        } else if (key.name === "down") {
+          setOverlay({ ...overlay, scrollOffset: overlay.scrollOffset + 1 });
+        }
+        return;
+      }
+      if (overlay.kind === "permissions") {
+        if (key.name === "up")
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        else if (key.name === "down")
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, overlay.rules.length - 1), overlay.selectedIdx + 1),
+          });
+        else if (key.name === "backspace") {
+          const rule = overlay.rules[overlay.selectedIdx];
+          if (rule) {
+            runtime.permissions.revokeSessionRule(rule.ruleKey);
+            setOverlay({
+              ...overlay,
+              rules: runtime.listPermissions(stateRef.current.sessionId),
+              selectedIdx: 0,
+            });
+          }
+        }
+        return;
+      }
+      if (overlay.kind === "memory") {
+        if (key.name === "up")
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        else if (key.name === "down")
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(
+              Math.max(0, overlay.memories.length - 1),
+              overlay.selectedIdx + 1,
+            ),
+          });
+        else if (key.name === "backspace") {
+          const mem = overlay.memories[overlay.selectedIdx];
+          if (mem) {
+            runtime.memory.delete(mem.id);
+            setOverlay({
+              ...overlay,
+              memories: runtime.listMemories({ workspaceRoot: stateRef.current.workspaceRoot }),
+              selectedIdx: 0,
+            });
+          }
+        }
+        return;
+      }
+      if (overlay.kind === "palette") {
+        const matches = SLASH_COMMANDS.filter((c) =>
+          c.command.includes(overlay.query.toLowerCase()),
+        );
+        if (key.name === "up")
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        else if (key.name === "down")
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, matches.length - 1), overlay.selectedIdx + 1),
+          });
+        else if (key.name === "backspace")
+          setOverlay({ ...overlay, query: overlay.query.slice(0, -1), selectedIdx: 0 });
+        else if (key.name === "return" || key.name === "enter") {
+          const chosen = matches[overlay.selectedIdx];
+          setOverlay({ kind: "none" });
+          if (chosen) void openOverlayForCommand(chosen.command);
+        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+          setOverlay({ ...overlay, query: overlay.query + key.sequence, selectedIdx: 0 });
+        }
+        return;
+      }
+      return;
+    }
+
+    // 3. Pending inline approval captures [a], [s], [d], [esc]. Esc NEVER approves!
+    const pending = stateRef.current.pendingApproval;
+    if (pending && stateRef.current.runId) {
+      if (key.name === "a") {
+        runtime.respondToApproval(stateRef.current.runId, pending.approvalId, "allow_once");
+        return;
+      }
+      if (key.name === "s" && pending.canApproveSession) {
+        runtime.respondToApproval(stateRef.current.runId, pending.approvalId, "allow_session");
+        return;
+      }
+      if (key.name === "d" || key.name === "escape") {
+        runtime.respondToApproval(
+          stateRef.current.runId,
+          pending.approvalId,
+          "deny",
+          key.name === "escape" ? "Dismissed by user" : "Denied by user",
+        );
+        return;
+      }
+      return;
+    }
+
+    // 4. Main view global shortcuts
+    if (key.name === "escape") {
+      if (stateRef.current.runState !== "IDLE" && stateRef.current.runId) {
+        runtime.cancelTask(stateRef.current.runId);
+      } else if (activeSlashMatches.length > 0 || atMatch) {
+        // Dismiss completion hint without clearing draft.
+      }
+      return;
+    }
+
+    if (key.shift && key.name === "tab") {
+      if (stateRef.current.profile === "coding" && stateRef.current.runState === "IDLE") {
+        const nextMode = stateRef.current.mode === "plan" ? "build" : "plan";
+        const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
+          mode: nextMode,
+        });
+        setTuiState((p) => ({ ...p, mode: updated.mode }));
+      }
+      return;
+    }
+
+    if (key.name === "tab") {
+      if (atMatch && atMatch.files.length > 0) {
+        const chosen = atMatch.files[fileMatchesIdx] ?? atMatch.files[0];
+        if (chosen) {
+          setDraft((prev) => prev.replace(/@[^\s]*$/, `@${chosen} `));
+        }
+        return;
+      }
+      if (activeSlashMatches.length > 0 && draft.startsWith("/")) {
+        const chosen = activeSlashMatches[slashMatchesIdx] ?? activeSlashMatches[0];
+        if (chosen) setDraft(chosen.command);
+        return;
+      }
+      setOverlay({ kind: "agents", selectedIdx: stateRef.current.profile === "coding" ? 0 : 1 });
+      return;
+    }
+
+    if (key.ctrl && key.name === "t") {
+      setExpandedThinking((v) => !v);
+      return;
+    }
+    if (key.ctrl && key.name === "e") {
+      setExpandedToolId((prev) => (prev ? undefined : stateRef.current.selectedToolCallId));
+      return;
+    }
+    if (key.ctrl && key.name === "d") {
+      if (stateRef.current.lastDiff) {
+        setOverlay({
+          kind: "diff",
+          target: stateRef.current.lastDiff.target,
+          diffPreview: stateRef.current.lastDiff.diffPreview,
+          applied: stateRef.current.lastDiff.applied,
+          scrollOffset: 0,
+        });
+      }
+      return;
+    }
+    if (key.ctrl && key.name === "o") {
+      const targetId = stateRef.current.selectedToolCallId;
+      for (const e of [...stateRef.current.entries].reverse()) {
+        if (e.kind !== "assistant") continue;
+        const found = e.turn.tools.find((t) => t.toolCallId === targetId);
+        if (found?.artifactId) {
+          try {
+            const slice = runtime.artifactStore.readArtifactSlice({
+              artifactId: found.artifactId,
+              sessionId: stateRef.current.sessionId,
+            });
+            setOverlay({
+              kind: "tool_detail",
+              title: `${found.verb} ${found.target} (${found.artifactId})`,
+              body: slice.content,
+              scrollOffset: 0,
+            });
+          } catch {
+            // Ignore unreadable artifact.
+          }
+          break;
+        }
+      }
+      return;
+    }
+    if (key.ctrl && key.name === "r") {
+      void openOverlayForCommand("/sessions");
+      return;
+    }
+    if (key.ctrl && key.name === "p") {
+      setOverlay({ kind: "palette", query: "", selectedIdx: 0 });
+      return;
+    }
+    if (key.ctrl && key.name === "j") {
+      setDraft((d) => `${d}\n`);
+      return;
+    }
+    if (key.name === "?" && draft.length === 0) {
+      setOverlay({ kind: "help" });
+      return;
+    }
+    if (key.name === "up") {
+      if (activeSlashMatches.length > 0) {
+        setSlashMatchesIdx((i) => Math.max(0, i - 1));
+        return;
+      }
+      if (atMatch && atMatch.files.length > 0) {
+        setFileMatchesIdx((i) => Math.max(0, i - 1));
+        return;
+      }
+      if (draft.length === 0 && inputHistory.length > 0) {
+        const nextIdx = Math.min(inputHistory.length - 1, historyCursor + 1);
+        setHistoryCursor(nextIdx);
+        setDraft(inputHistory[nextIdx] ?? "");
+      }
+      return;
+    }
+    if (key.name === "down") {
+      if (activeSlashMatches.length > 0) {
+        setSlashMatchesIdx((i) => Math.min(activeSlashMatches.length - 1, i + 1));
+        return;
+      }
+      if (atMatch && atMatch.files.length > 0) {
+        setFileMatchesIdx((i) => Math.min(atMatch.files.length - 1, i + 1));
+        return;
+      }
+      if (historyCursor >= 0) {
+        const nextIdx = historyCursor - 1;
+        setHistoryCursor(nextIdx);
+        setDraft(nextIdx < 0 ? "" : (inputHistory[nextIdx] ?? ""));
+      }
+    }
+  });
+
+  const showWelcome = tuiState.entries.length === 0;
+
+  return (
+    <box
+      style={{
+        flexDirection: "column",
+        width: "100%",
+        height: "100%",
+        backgroundColor: theme.bg.canvas,
+        paddingLeft: width >= 50 ? 2 : 0,
+        paddingRight: width >= 50 ? 2 : 0,
+        paddingTop: 1,
+      }}
+    >
+      <scrollbox style={{ flexGrow: 1, width: "100%" }} stickyScroll={true} stickyStart="bottom">
+        {showWelcome && (
+          <WelcomeView
+            state={tuiState}
+            gitBranch={gitBranch}
+            theme={theme}
+            glyphs={glyphs}
+            width={width}
+            height={height}
+          />
+        )}
+        <ConversationView
+          entries={tuiState.entries}
+          pendingApproval={tuiState.pendingApproval}
+          expandedThinking={expandedThinking}
+          expandedToolId={expandedToolId}
+          spinnerFrame={spinnerFrame}
+          reducedMotion={reducedMotion}
+          theme={theme}
+          glyphs={glyphs}
+          width={width}
+        />
+      </scrollbox>
+
+      <OverlayHost
+        overlay={overlay}
+        state={tuiState}
+        providerCatalog={runtime.listProviderCatalog()}
+        theme={theme}
+        glyphs={glyphs}
+        width={width}
+      />
+
+      {activeSlashMatches.length > 0 && overlay.kind === "none" && (
+        <box style={{ flexDirection: "column", marginBottom: 1 }}>
+          {activeSlashMatches.slice(0, 5).map((m, idx) => (
+            <text key={m.command}>
+              <span style={{ fg: idx === slashMatchesIdx ? theme.brand.accent : theme.text.muted }}>
+                {idx === slashMatchesIdx ? `${glyphs.prompt} ` : "  "}
+              </span>
+              <span style={{ fg: theme.text.primary }}>{m.command.padEnd(14)}</span>
+              <span style={{ fg: theme.text.secondary }}>{m.description}</span>
+            </text>
+          ))}
+        </box>
+      )}
+
+      {atMatch && atMatch.files.length > 0 && overlay.kind === "none" && (
+        <box style={{ flexDirection: "column", marginBottom: 1 }}>
+          {atMatch.files.map((f, idx) => (
+            <text key={f}>
+              <span style={{ fg: idx === fileMatchesIdx ? theme.brand.accent : theme.text.muted }}>
+                {idx === fileMatchesIdx ? `${glyphs.prompt} ` : "  "}
+              </span>
+              <span style={{ fg: theme.text.code }}>{f}</span>
+            </text>
+          ))}
+        </box>
+      )}
+
+      <box style={{ flexDirection: "row", flexShrink: 0, width: "100%", height: 1 }}>
+        <text style={{ fg: theme.brand.accent }}>{`${glyphs.prompt} `}</text>
+        <input
+          value={draft}
+          focused={overlay.kind === "none" && !tuiState.pendingApproval}
+          placeholder="Ask ALHACKER or type /help..."
+          onInput={(v) => setDraft(v)}
+          onSubmit={(v) => {
+            void submitPrompt(v);
+          }}
+          style={{
+            flexGrow: 1,
+            backgroundColor: theme.bg.canvas,
+            textColor: theme.text.primary,
+          }}
+        />
+      </box>
+
+      <StatusLine state={tuiState} theme={theme} glyphs={glyphs} width={width} />
+    </box>
+  );
+}
+
+export async function detectGitBranch(cwd: string): Promise<string | undefined> {
+  if (!Bun.which("git")) return undefined;
+  try {
+    const res = await runSubprocess({
+      argv: ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+      cwd,
+      timeoutMs: 2000,
+      signal: new AbortController().signal,
+    });
+    const branch = res.stdout.trim();
+    return res.exitCode === 0 && branch ? branch : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function startInteractiveTui(options: {
+  runtime: HarnessRuntime;
+  sessionId?: string;
+  workspaceRoot: string;
+  unicode?: boolean;
+  reducedMotion?: boolean;
+  colorMode?: ColorMode;
+}): Promise<void> {
+  const gitBranch = await detectGitBranch(options.workspaceRoot);
+  const renderer = await createCliRenderer({
+    exitOnCtrlC: false,
+    clearOnShutdown: true,
+    useMouse: false,
+  });
+
+  const root = createRoot(renderer);
+
+  await new Promise<void>((resolveDone) => {
+    let closed = false;
+    const shutdown = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        root.unmount();
+      } catch {
+        // Ignore unmount errors during shutdown.
+      }
+      try {
+        renderer.destroy();
+      } catch {
+        // Ignore renderer destroy errors.
+      }
+      options.runtime.close();
+      resolveDone();
+    };
+
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+
+    root.render(
+      <AppShell
+        runtime={options.runtime}
+        initialSessionId={options.sessionId}
+        workspaceRoot={options.workspaceRoot}
+        gitBranch={gitBranch}
+        unicode={options.unicode ?? options.runtime.config.ui.unicode}
+        reducedMotion={options.reducedMotion ?? options.runtime.config.ui.reducedMotion}
+        colorMode={options.colorMode ?? options.runtime.config.ui.colorMode}
+        onExit={shutdown}
+      />,
+    );
+  });
+}

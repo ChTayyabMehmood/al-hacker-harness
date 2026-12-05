@@ -20,8 +20,8 @@
     "test:integration": "bun test tests/integration",
     "test:e2e": "bun test tests/e2e",
     "test:security": "bun test tests/security",
-    "build": "bun build src/cli/index.ts --outdir dist --target bun",
-    "build:exe": "bun build src/cli/index.ts --compile --outfile dist/alhacker",
+    "build": "bun run scripts/build.ts",
+    "build:exe": "bun run scripts/build.ts --compile",
     "doctor": "bun run src/cli/index.ts doctor"
   },
   "dependencies": {

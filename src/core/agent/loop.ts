@@ -201,8 +201,6 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
   };
 
   try {
-    state.transition("PREPARING", "validating session and persisting user turn");
-
     if (params.signal.aborted) {
       return finalize("cancelled", "Task cancelled before start");
     }
@@ -231,6 +229,8 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       },
       params.runId,
     );
+
+    state.transition("PREPARING", "validating session and persisting user turn");
 
     params.db.appendMessage(
       params.sessionId,

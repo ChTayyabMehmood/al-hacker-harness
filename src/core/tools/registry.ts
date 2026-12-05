@@ -1,0 +1,592 @@
+import { randomUUID } from "node:crypto";
+import type { AgentProfileId, CodingMode } from "../../config/schema.ts";
+import { HarnessError } from "../../shared/errors.ts";
+import { redactSecrets, sanitizeTerminalText } from "../../shared/sanitize.ts";
+import type { RuntimeEventDispatcher } from "../events/dispatcher.ts";
+import { type PermissionEngine, resolveCanonicalTarget } from "../permissions/engine.ts";
+import type { ApprovalHandler, ApprovalRecord } from "../permissions/types.ts";
+import type { ProviderToolSpec } from "../providers/types.ts";
+import type { ArtifactStoreRef, ToolDefinition, ToolExecutionResult } from "./types.ts";
+
+export interface DispatchToolInput {
+  sessionId: string;
+  runId: string;
+  toolCallId: string;
+  toolName: string;
+  rawArgs: Record<string, unknown>;
+  profile: AgentProfileId;
+  mode: CodingMode;
+  workspaceRoot: string;
+  signal: AbortSignal;
+  maxOutputChars: number;
+  defaultTimeoutMs: number;
+  knownSecrets: readonly string[];
+  artifacts?: ArtifactStoreRef;
+  approvalHandler?: ApprovalHandler;
+  onApprovalPending?: (record: ApprovalRecord) => void;
+  onApprovalResolved?: (record: ApprovalRecord) => void;
+  onPlanUpdate?: (
+    steps: Array<{
+      id: string;
+      title: string;
+      status: "pending" | "in_progress" | "completed" | "failed" | "skipped";
+    }>,
+  ) => void;
+  onAskUser?: (
+    question: string,
+    options?: string[],
+  ) => Promise<{ answered: boolean; answer?: string }>;
+}
+
+export interface DispatchedToolOutcome {
+  ok: boolean;
+  status: "completed" | "denied" | "failed" | "cancelled" | "approval_required" | "invalid";
+  durationMs: number;
+  result?: ToolExecutionResult;
+  errorCode?: string;
+  errorMessage?: string;
+  pendingApproval?: ApprovalRecord;
+}
+
+export class ToolRegistry {
+  private readonly tools = new Map<string, ToolDefinition<unknown>>();
+
+  register<TInput>(tool: ToolDefinition<TInput>): void {
+    this.tools.set(tool.name, tool as ToolDefinition<unknown>);
+  }
+
+  get(name: string): ToolDefinition<unknown> | undefined {
+    return this.tools.get(name);
+  }
+
+  list(profile?: AgentProfileId): ToolDefinition<unknown>[] {
+    const all = [...this.tools.values()];
+    if (!profile) return all;
+    return all.filter((t) => !t.profiles || t.profiles.includes(profile));
+  }
+
+  toProviderSpecs(profile?: AgentProfileId): ProviderToolSpec[] {
+    return this.list(profile).map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema,
+    }));
+  }
+}
+
+export class ToolExecutor {
+  constructor(
+    private readonly registry: ToolRegistry,
+    private readonly permissions: PermissionEngine,
+    private readonly events: RuntimeEventDispatcher,
+  ) {}
+
+  async execute(input: DispatchToolInput): Promise<DispatchedToolOutcome> {
+    const startMs = Date.now();
+    const tool = this.registry.get(input.toolName);
+    if (!tool) {
+      const msg = `Unknown tool "${input.toolName}"`;
+      this.events.emit(
+        "tool.failed",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: input.toolName,
+          verb: "Call",
+          target: input.toolName,
+          durationMs: 0,
+          errorCode: "NOT_FOUND",
+          errorMessage: msg,
+        },
+        input.runId,
+      );
+      return {
+        ok: false,
+        status: "invalid",
+        durationMs: 0,
+        errorCode: "NOT_FOUND",
+        errorMessage: msg,
+      };
+    }
+
+    if (tool.profiles && !tool.profiles.includes(input.profile)) {
+      const msg = `Tool "${input.toolName}" is not enabled for profile "${input.profile}"`;
+      this.events.emit(
+        "tool.failed",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          verb: tool.verb,
+          target: tool.name,
+          durationMs: 0,
+          errorCode: "PERMISSION_DENIED",
+          errorMessage: msg,
+          denied: true,
+        },
+        input.runId,
+      );
+      return {
+        ok: false,
+        status: "denied",
+        durationMs: 0,
+        errorCode: "PERMISSION_DENIED",
+        errorMessage: msg,
+      };
+    }
+
+    const parsed = tool.inputSchema.safeParse(input.rawArgs);
+    if (!parsed.success) {
+      const msg = `Invalid arguments for "${tool.name}": ${parsed.error.message}`;
+      this.events.emit(
+        "tool.failed",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          verb: tool.verb,
+          target: tool.name,
+          durationMs: 0,
+          errorCode: "VALIDATION_ERROR",
+          errorMessage: msg,
+        },
+        input.runId,
+      );
+      return {
+        ok: false,
+        status: "invalid",
+        durationMs: 0,
+        errorCode: "VALIDATION_ERROR",
+        errorMessage: msg,
+      };
+    }
+
+    const validArgs = parsed.data;
+    const rawTarget = sanitizeTerminalText(tool.describeTarget(validArgs));
+    let canonicalPath: string | undefined;
+    const rawPath = tool.resolvePath?.(validArgs);
+    if (rawPath !== undefined) {
+      const resolved = resolveCanonicalTarget(rawPath, input.workspaceRoot);
+      canonicalPath = resolved.canonicalPath;
+    }
+
+    this.events.emit(
+      "tool.requested",
+      input.sessionId,
+      {
+        toolCallId: input.toolCallId,
+        toolName: tool.name,
+        verb: tool.verb,
+        target: rawTarget,
+        argsSummary: redactSecrets(JSON.stringify(validArgs), input.knownSecrets).slice(0, 200),
+      },
+      input.runId,
+    );
+
+    const permRequest = {
+      sessionId: input.sessionId,
+      runId: input.runId,
+      profile: input.profile,
+      mode: input.mode,
+      workspaceRoot: input.workspaceRoot,
+      toolName: tool.name,
+      category: tool.category,
+      operation: tool.verb,
+      target: rawTarget,
+      canonicalPath,
+      risk: tool.risk,
+      reason: tool.describeReason ? tool.describeReason(validArgs) : `${tool.verb} ${rawTarget}`,
+      canApproveSession: tool.canApproveSession ? tool.canApproveSession(validArgs) : true,
+    };
+
+    let evaluation = this.permissions.evaluate(permRequest);
+
+    if (evaluation.decision === "deny") {
+      const durationMs = Date.now() - startMs;
+      this.events.emit(
+        "tool.failed",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          verb: tool.verb,
+          target: rawTarget,
+          durationMs,
+          errorCode: "PERMISSION_DENIED",
+          errorMessage: evaluation.reason,
+          denied: true,
+        },
+        input.runId,
+      );
+      return {
+        ok: false,
+        status: "denied",
+        durationMs,
+        errorCode: "PERMISSION_DENIED",
+        errorMessage: evaluation.reason,
+      };
+    }
+
+    if (evaluation.decision === "ask") {
+      const approvalRecord: ApprovalRecord = {
+        approvalId: `appr_${randomUUID().slice(0, 12)}`,
+        sessionId: input.sessionId,
+        runId: input.runId,
+        toolCallId: input.toolCallId,
+        toolName: tool.name,
+        operation: `${tool.verb} ${rawTarget}`,
+        target: rawTarget,
+        cwd: input.workspaceRoot,
+        scope: evaluation.scope,
+        risk: tool.risk,
+        reason: evaluation.reason,
+        ruleKey: evaluation.ruleKey,
+        canApproveSession: evaluation.canApproveSession,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (!input.approvalHandler) {
+        const durationMs = Date.now() - startMs;
+        this.events.emit(
+          "approval.requested",
+          input.sessionId,
+          {
+            approvalId: approvalRecord.approvalId,
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            operation: approvalRecord.operation,
+            target: rawTarget,
+            cwd: input.workspaceRoot,
+            scope: evaluation.scope,
+            risk: tool.risk,
+            reason: evaluation.reason,
+            canApproveSession: evaluation.canApproveSession,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "approval_required",
+          durationMs,
+          errorCode: "APPROVAL_REQUIRED",
+          errorMessage: `Approval required for ${approvalRecord.operation} (${evaluation.reason})`,
+          pendingApproval: approvalRecord,
+        };
+      }
+
+      input.onApprovalPending?.(approvalRecord);
+      this.events.emit(
+        "approval.requested",
+        input.sessionId,
+        {
+          approvalId: approvalRecord.approvalId,
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          operation: approvalRecord.operation,
+          target: rawTarget,
+          cwd: input.workspaceRoot,
+          scope: evaluation.scope,
+          risk: tool.risk,
+          reason: evaluation.reason,
+          canApproveSession: evaluation.canApproveSession,
+        },
+        input.runId,
+      );
+
+      let decisionResult: { decision: "allow_once" | "allow_session" | "deny"; reason?: string };
+      try {
+        decisionResult = await input.approvalHandler(approvalRecord, input.signal);
+      } catch (err) {
+        const durationMs = Date.now() - startMs;
+        this.events.emit(
+          "tool.cancelled",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: rawTarget,
+            reason: err instanceof Error ? err.message : "Approval cancelled",
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "cancelled",
+          durationMs,
+          errorCode: "CANCELLED",
+          errorMessage: "Approval cancelled",
+        };
+      }
+
+      approvalRecord.decision = decisionResult.decision;
+      approvalRecord.decisionReason = decisionResult.reason;
+      approvalRecord.resolvedAt = new Date().toISOString();
+      input.onApprovalResolved?.(approvalRecord);
+
+      this.events.emit(
+        "approval.resolved",
+        input.sessionId,
+        {
+          approvalId: approvalRecord.approvalId,
+          toolCallId: input.toolCallId,
+          decision: decisionResult.decision,
+          reason: decisionResult.reason,
+        },
+        input.runId,
+      );
+
+      if (decisionResult.decision === "deny") {
+        const durationMs = Date.now() - startMs;
+        const msg = decisionResult.reason
+          ? `Denied by user: ${decisionResult.reason}`
+          : "Denied by user";
+        this.events.emit(
+          "tool.failed",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: rawTarget,
+            durationMs,
+            errorCode: "PERMISSION_DENIED",
+            errorMessage: msg,
+            denied: true,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "denied",
+          durationMs,
+          errorCode: "PERMISSION_DENIED",
+          errorMessage: msg,
+        };
+      }
+
+      if (decisionResult.decision === "allow_session") {
+        if (!evaluation.canApproveSession) {
+          // Enforce server-side: destructive/external cannot escalate to session rule unless permitted.
+          evaluation = { ...evaluation, decision: "allow" };
+        } else {
+          this.permissions.grantSessionRule(permRequest);
+        }
+      }
+
+      // Re-validate after approval before execution to catch any stale/changed state.
+      const recheck = this.permissions.evaluate(permRequest);
+      if (recheck.decision === "deny") {
+        const durationMs = Date.now() - startMs;
+        this.events.emit(
+          "tool.failed",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: rawTarget,
+            durationMs,
+            errorCode: "PERMISSION_DENIED",
+            errorMessage: recheck.reason,
+            denied: true,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "denied",
+          durationMs,
+          errorCode: "PERMISSION_DENIED",
+          errorMessage: recheck.reason,
+        };
+      }
+    }
+
+    if (input.signal.aborted) {
+      const durationMs = Date.now() - startMs;
+      this.events.emit(
+        "tool.cancelled",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          verb: tool.verb,
+          target: rawTarget,
+          reason: "Run cancelled before tool execution",
+        },
+        input.runId,
+      );
+      return {
+        ok: false,
+        status: "cancelled",
+        durationMs,
+        errorCode: "CANCELLED",
+        errorMessage: "Cancelled",
+      };
+    }
+
+    this.events.emit(
+      "tool.started",
+      input.sessionId,
+      {
+        toolCallId: input.toolCallId,
+        toolName: tool.name,
+        verb: tool.verb,
+        target: rawTarget,
+      },
+      input.runId,
+    );
+
+    const timeoutMs = tool.timeoutMs ?? input.defaultTimeoutMs;
+    const toolAbort = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      toolAbort.abort();
+    }, timeoutMs);
+    const onParentAbort = () => toolAbort.abort();
+    input.signal.addEventListener("abort", onParentAbort, { once: true });
+
+    try {
+      const execResult = await tool.execute(validArgs, {
+        sessionId: input.sessionId,
+        runId: input.runId,
+        toolCallId: input.toolCallId,
+        profile: input.profile,
+        mode: input.mode,
+        workspaceRoot: input.workspaceRoot,
+        signal: toolAbort.signal,
+        maxOutputChars: input.maxOutputChars,
+        knownSecrets: input.knownSecrets,
+        artifacts: input.artifacts,
+        onPlanUpdate: input.onPlanUpdate,
+        onAskUser: input.onAskUser,
+      });
+
+      const durationMs = Date.now() - startMs;
+      const sanitizedOutput = sanitizeTerminalText(
+        redactSecrets(execResult.outputText, input.knownSecrets),
+      );
+      let finalOutput = sanitizedOutput;
+      let artifactId = execResult.artifactId;
+
+      if (sanitizedOutput.length > input.maxOutputChars) {
+        if (input.artifacts && !artifactId) {
+          artifactId = input.artifacts.saveText(`tool-${tool.name}`, sanitizedOutput).artifactId;
+        }
+        const head = sanitizedOutput.slice(0, Math.floor(input.maxOutputChars * 0.6));
+        const tail = sanitizedOutput.slice(-Math.floor(input.maxOutputChars * 0.3));
+        finalOutput = `${head}\n... [truncated ${sanitizedOutput.length - head.length - tail.length} chars${artifactId ? `; full output in artifact ${artifactId}` : ""}] ...\n${tail}`;
+      }
+
+      const sanitizedSummary = sanitizeTerminalText(
+        redactSecrets(execResult.summary, input.knownSecrets),
+      );
+      const finalResult: ToolExecutionResult = {
+        ...execResult,
+        summary: sanitizedSummary,
+        outputText: finalOutput,
+        artifactId,
+      };
+
+      if (execResult.exitCode !== undefined && execResult.exitCode !== 0) {
+        this.events.emit(
+          "tool.failed",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: rawTarget,
+            durationMs,
+            errorCode: "COMMAND_FAILED",
+            errorMessage: sanitizedSummary,
+            artifactId,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "failed",
+          durationMs,
+          result: finalResult,
+          errorCode: "COMMAND_FAILED",
+          errorMessage: sanitizedSummary,
+        };
+      }
+
+      this.events.emit(
+        "tool.completed",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          verb: tool.verb,
+          target: rawTarget,
+          durationMs,
+          summary: sanitizedSummary,
+          exitCode: execResult.exitCode,
+          changedFiles: execResult.changedFiles,
+          artifactId,
+          diffPreview: execResult.diffPreview,
+        },
+        input.runId,
+      );
+
+      return { ok: true, status: "completed", durationMs, result: finalResult };
+    } catch (err) {
+      const durationMs = Date.now() - startMs;
+      if (input.signal.aborted) {
+        this.events.emit(
+          "tool.cancelled",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: rawTarget,
+            reason: "Cancelled by user or parent run",
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "cancelled",
+          durationMs,
+          errorCode: "CANCELLED",
+          errorMessage: "Cancelled",
+        };
+      }
+      const code = timedOut ? "TIMEOUT" : err instanceof HarnessError ? err.code : "INTERNAL_ERROR";
+      const message = redactSecrets(
+        sanitizeTerminalText(
+          timedOut
+            ? `Tool "${tool.name}" timed out after ${timeoutMs}ms`
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        ),
+        input.knownSecrets,
+      );
+      this.events.emit(
+        "tool.failed",
+        input.sessionId,
+        {
+          toolCallId: input.toolCallId,
+          toolName: tool.name,
+          verb: tool.verb,
+          target: rawTarget,
+          durationMs,
+          errorCode: code,
+          errorMessage: message,
+        },
+        input.runId,
+      );
+      return { ok: false, status: "failed", durationMs, errorCode: code, errorMessage: message };
+    } finally {
+      clearTimeout(timer);
+      input.signal.removeEventListener("abort", onParentAbort);
+    }
+  }
+}

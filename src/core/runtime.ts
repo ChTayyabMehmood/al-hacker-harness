@@ -1,0 +1,407 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import {
+  type AgentProfileId,
+  type CodingMode,
+  type HarnessConfig,
+  loadConfig,
+  saveConfig,
+} from "../config/schema.ts";
+import {
+  type CredentialStore,
+  LocalCredentialStore,
+  getDefaultDataDir,
+} from "../infrastructure/credentials/store.ts";
+import {
+  HarnessDatabase,
+  type MemoryRow,
+  type RunRecord,
+  type ScheduledTaskRow,
+  type SessionRecord,
+} from "../infrastructure/database/sqlite.ts";
+import { createLogger, type AppLogger } from "../infrastructure/logging/logger.ts";
+import { HarnessError } from "../shared/errors.ts";
+import { executeAgentRun, type RunResult } from "./agent/loop.ts";
+import { RuntimeEventDispatcher, type RuntimeEventListener } from "./events/dispatcher.ts";
+import type { RuntimeEvent, RunState } from "./events/types.ts";
+import { PermissionEngine, type SessionRule } from "./permissions/engine.ts";
+import type { ApprovalHandler, ApprovalRecord } from "./permissions/types.ts";
+import { DeepSeekProvider } from "./providers/deepseek.ts";
+import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registry.ts";
+import type { ModelInfo, ModelProvider } from "./providers/types.ts";
+import { echoTool } from "./tools/builtin/echo.ts";
+import { lsTool } from "./tools/builtin/ls.ts";
+import { ToolExecutor, ToolRegistry } from "./tools/registry.ts";
+import type { ArtifactStoreRef, ToolDefinition } from "./tools/types.ts";
+
+export interface HarnessRuntimeOptions {
+  dbPath?: string;
+  configPath?: string;
+  config?: HarnessConfig;
+  credentials?: CredentialStore;
+  logger?: AppLogger;
+  providers?: ModelProvider[];
+  registerDefaultTools?: boolean;
+  artifacts?: ArtifactStoreRef;
+}
+
+export interface SubmitTaskOptions {
+  sessionId: string;
+  prompt: string;
+  profile?: AgentProfileId;
+  mode?: CodingMode;
+  providerId?: string;
+  modelId?: string;
+  thinkingEnabled?: boolean;
+  approvalHandler?: ApprovalHandler;
+  buildSystemContext?: Parameters<typeof executeAgentRun>[0]["buildSystemContext"];
+  maybeCompactContext?: Parameters<typeof executeAgentRun>[0]["maybeCompactContext"];
+  onAskUser?: Parameters<typeof executeAgentRun>[0]["onAskUser"];
+}
+
+interface ActiveRunEntry {
+  runId: string;
+  sessionId: string;
+  controller: AbortController;
+  pendingApproval?: {
+    record: ApprovalRecord;
+    resolve: (decision: {
+      decision: "allow_once" | "allow_session" | "deny";
+      reason?: string;
+    }) => void;
+  };
+}
+
+export class HarnessRuntime {
+  public readonly db: HarnessDatabase;
+  public readonly config: HarnessConfig;
+  public readonly configPath?: string;
+  public readonly credentials: CredentialStore;
+  public readonly events: RuntimeEventDispatcher;
+  public readonly permissions: PermissionEngine;
+  public readonly providers: ProviderRegistry;
+  public readonly tools: ToolRegistry;
+  public readonly executor: ToolExecutor;
+  public readonly logger: AppLogger;
+  public artifacts?: ArtifactStoreRef;
+  private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
+  private readonly activeRunsById = new Map<string, ActiveRunEntry>();
+  private readonly completedResults = new Map<string, RunResult>();
+
+  constructor(options: HarnessRuntimeOptions = {}) {
+    this.configPath = options.configPath;
+    this.config = options.config ?? loadConfig(options.configPath);
+    this.credentials = options.credentials ?? new LocalCredentialStore();
+    this.logger = options.logger ?? createLogger({ destination: "silent" });
+    this.db = new HarnessDatabase(options.dbPath);
+    this.db.reconcileInterruptedRuns();
+
+    this.events = new RuntimeEventDispatcher();
+    this.permissions = new PermissionEngine();
+    this.providers = new ProviderRegistry();
+    this.tools = new ToolRegistry();
+    this.executor = new ToolExecutor(this.tools, this.permissions, this.events);
+    this.artifacts = options.artifacts;
+
+    if (options.providers && options.providers.length > 0) {
+      for (const p of options.providers) {
+        this.providers.register(p);
+      }
+    } else {
+      this.providers.register(
+        new DeepSeekProvider({
+          apiKey: () => this.credentials.getApiKey("deepseek"),
+          baseUrl: this.config.provider.baseUrl,
+          inactivityTimeoutMs: this.config.budgets.inactivityTimeoutMs,
+        }),
+      );
+    }
+
+    if (options.registerDefaultTools !== false) {
+      this.tools.register(echoTool);
+      this.tools.register(lsTool);
+    }
+  }
+
+  close(): void {
+    for (const active of this.activeRunsById.values()) {
+      active.controller.abort();
+    }
+    this.db.close();
+  }
+
+  subscribeToEvents(
+    listener: RuntimeEventListener,
+    options?: { sessionId?: string; replayAfterSequence?: number },
+  ): () => void {
+    if (options?.replayAfterSequence !== undefined) {
+      for (const ev of this.events.getHistory({
+        sessionId: options.sessionId,
+        afterSequence: options.replayAfterSequence,
+      })) {
+        listener(ev);
+      }
+    }
+    return this.events.subscribe((ev) => {
+      if (options?.sessionId && ev.sessionId !== options.sessionId) return;
+      listener(ev);
+    });
+  }
+
+  getEventSnapshot(sessionId?: string): { sequence: number; events: RuntimeEvent[] } {
+    return {
+      sequence: this.events.getLatestSequence(),
+      events: this.events.getHistory({ sessionId }),
+    };
+  }
+
+  createSession(params?: {
+    title?: string;
+    workspaceRoot?: string;
+    profile?: AgentProfileId;
+    mode?: CodingMode;
+    providerId?: string;
+    modelId?: string;
+  }): SessionRecord {
+    const now = new Date().toISOString();
+    const session: SessionRecord = {
+      id: `sess_${randomUUID().slice(0, 12)}`,
+      title: params?.title ?? "New session",
+      workspaceRoot: resolve(params?.workspaceRoot ?? process.cwd()),
+      profile: params?.profile ?? this.config.defaults.profile,
+      mode: params?.mode ?? this.config.defaults.mode,
+      providerId: params?.providerId ?? this.config.provider.defaultProvider,
+      modelId: params?.modelId ?? this.config.provider.defaultModel,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.db.createSession(session);
+    this.events.emit("session.created", session.id, {
+      title: session.title,
+      workspaceRoot: session.workspaceRoot,
+      profile: session.profile,
+      mode: session.mode,
+    });
+    return session;
+  }
+
+  resumeSession(sessionId: string): SessionRecord {
+    const session = this.db.getSession(sessionId);
+    if (!session) {
+      throw new HarnessError("NOT_FOUND", `Session "${sessionId}" not found`);
+    }
+    return session;
+  }
+
+  listSessions(query?: string): SessionRecord[] {
+    return query ? this.db.searchSessions(query) : this.db.listSessions();
+  }
+
+  renameSession(sessionId: string, newTitle: string): boolean {
+    return this.db.renameSession(sessionId, newTitle);
+  }
+
+  deleteSession(sessionId: string): boolean {
+    if (this.activeRunsBySession.has(sessionId)) {
+      throw new HarnessError("CONFLICT", "Cannot delete a session while a run is active");
+    }
+    this.permissions.clearSessionRules(sessionId);
+    return this.db.deleteSession(sessionId);
+  }
+
+  updateSessionDefaults(
+    sessionId: string,
+    patch: Partial<Pick<SessionRecord, "profile" | "mode" | "providerId" | "modelId">>,
+  ): SessionRecord {
+    if (this.activeRunsBySession.has(sessionId)) {
+      throw new HarnessError(
+        "CONFLICT",
+        "Cannot change profile, mode, or model while a run is active; changes apply to next run",
+      );
+    }
+    this.db.updateSessionSettings(sessionId, patch);
+    return this.resumeSession(sessionId);
+  }
+
+  async submitTask(options: SubmitTaskOptions): Promise<RunResult> {
+    const session = this.resumeSession(options.sessionId);
+    if (this.activeRunsBySession.has(session.id)) {
+      throw new HarnessError("CONFLICT", `Session "${session.id}" already has an active run`);
+    }
+
+    const profile = options.profile ?? session.profile;
+    const mode = options.mode ?? session.mode;
+    const providerId = options.providerId ?? session.providerId;
+    const modelId = options.modelId ?? session.modelId;
+    const provider = this.providers.get(providerId);
+
+    const runId = `run_${randomUUID().slice(0, 12)}`;
+    const controller = new AbortController();
+    const activeEntry: ActiveRunEntry = {
+      runId,
+      sessionId: session.id,
+      controller,
+    };
+
+    this.activeRunsBySession.set(session.id, activeEntry);
+    this.activeRunsById.set(runId, activeEntry);
+
+    const approvalHandler: ApprovalHandler | undefined = options.approvalHandler
+      ? options.approvalHandler
+      : undefined;
+
+    try {
+      const result = await executeAgentRun({
+        sessionId: session.id,
+        runId,
+        prompt: options.prompt,
+        workspaceRoot: session.workspaceRoot,
+        profile,
+        mode,
+        provider,
+        modelId,
+        thinkingEnabled: options.thinkingEnabled ?? this.config.provider.thinkingEnabled,
+        budgets: this.config.budgets,
+        knownSecrets: this.credentials.getKnownSecrets(),
+        db: this.db,
+        events: this.events,
+        registry: this.tools,
+        executor: this.executor,
+        artifacts: this.artifacts,
+        approvalHandler,
+        signal: controller.signal,
+        buildSystemContext: options.buildSystemContext,
+        maybeCompactContext: options.maybeCompactContext,
+        onAskUser: options.onAskUser,
+      });
+
+      this.completedResults.set(runId, result);
+      return result;
+    } finally {
+      this.activeRunsBySession.delete(session.id);
+      this.activeRunsById.delete(runId);
+    }
+  }
+
+  /**
+   * Interactive approval channel helper: creates an ApprovalHandler tied to respondToApproval().
+   */
+  createDeferredApprovalHandler(sessionId: string, runId: string): ApprovalHandler {
+    return (record, signal) =>
+      new Promise((resolveDecision, rejectDecision) => {
+        const entry = this.activeRunsById.get(runId) ?? this.activeRunsBySession.get(sessionId);
+        if (!entry) {
+          rejectDecision(new HarnessError("NOT_FOUND", "Run is no longer active"));
+          return;
+        }
+        const onAbort = () => {
+          entry.pendingApproval = undefined;
+          rejectDecision(new HarnessError("CANCELLED", "Approval cancelled"));
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        entry.pendingApproval = {
+          record,
+          resolve: (decision) => {
+            signal.removeEventListener("abort", onAbort);
+            entry.pendingApproval = undefined;
+            resolveDecision(decision);
+          },
+        };
+      });
+  }
+
+  respondToApproval(
+    runId: string,
+    approvalId: string,
+    decision: "allow_once" | "allow_session" | "deny",
+    reason?: string,
+  ): boolean {
+    const entry = this.activeRunsById.get(runId);
+    if (!entry?.pendingApproval || entry.pendingApproval.record.approvalId !== approvalId) {
+      return false;
+    }
+    entry.pendingApproval.resolve({ decision, reason });
+    return true;
+  }
+
+  cancelTask(runIdOrSessionId: string): boolean {
+    const entry =
+      this.activeRunsById.get(runIdOrSessionId) ?? this.activeRunsBySession.get(runIdOrSessionId);
+    if (!entry) return false;
+    entry.controller.abort();
+    return true;
+  }
+
+  getRunStatus(runId: string): {
+    active: boolean;
+    status: string;
+    state?: RunState;
+    record?: RunRecord;
+  } {
+    const active = this.activeRunsById.get(runId);
+    const record = this.db.getRun(runId);
+    return {
+      active: Boolean(active),
+      status: active ? "running" : (record?.status ?? "unknown"),
+      record,
+    };
+  }
+
+  getRunResult(runId: string): RunResult | RunRecord | undefined {
+    return this.completedResults.get(runId) ?? this.db.getRun(runId);
+  }
+
+  listProviderCatalog(): ProviderCatalogEntry[] {
+    return this.providers.listCatalog();
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    return this.providers.listAllModels();
+  }
+
+  listTools(profile?: AgentProfileId): ToolDefinition<unknown>[] {
+    return this.tools.list(profile);
+  }
+
+  listPermissions(sessionId?: string): SessionRule[] {
+    return this.permissions.listSessionRules(sessionId);
+  }
+
+  getUsage(sessionId: string) {
+    return this.db.getSessionUsageTotals(sessionId);
+  }
+
+  listMemories(options: {
+    query?: string;
+    scope?: "project" | "user" | "task";
+    workspaceRoot?: string;
+  }): MemoryRow[] {
+    return this.db.searchMemories(options);
+  }
+
+  listScheduledTasks(): ScheduledTaskRow[] {
+    return this.db.listScheduledTasks();
+  }
+
+  saveDefaultProviderConfig(providerId: string, modelId: string): void {
+    this.config.provider.defaultProvider = providerId;
+    this.config.provider.defaultModel = modelId;
+    saveConfig(this.config, this.configPath);
+  }
+
+  getDiagnostics() {
+    return {
+      dataDir: getDefaultDataDir(),
+      dbPath: this.db.path,
+      schemaVersion: this.db.getSchemaVersion(),
+      defaultProvider: this.config.provider.defaultProvider,
+      defaultModel: this.config.provider.defaultModel,
+      deepseekCredential: this.credentials.getStatus("deepseek"),
+      isolationMode: "unsandboxed-host-user (path and approval guardrails active)",
+    };
+  }
+}

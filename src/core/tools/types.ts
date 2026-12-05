@@ -1,0 +1,59 @@
+import type { z } from "zod";
+import type { AgentProfileId, CodingMode } from "../../config/schema.ts";
+import type { ActionCategory, RiskLevel } from "../permissions/types.ts";
+
+export interface ArtifactStoreRef {
+  saveText(kind: string, content: string): { artifactId: string; path: string; bytes: number };
+}
+
+export interface ToolContext {
+  sessionId: string;
+  runId: string;
+  toolCallId: string;
+  profile: AgentProfileId;
+  mode: CodingMode;
+  workspaceRoot: string;
+  signal: AbortSignal;
+  maxOutputChars: number;
+  knownSecrets: readonly string[];
+  artifacts?: ArtifactStoreRef;
+  onPlanUpdate?: (
+    steps: Array<{
+      id: string;
+      title: string;
+      status: "pending" | "in_progress" | "completed" | "failed" | "skipped";
+    }>,
+  ) => void;
+  onAskUser?: (
+    question: string,
+    options?: string[],
+  ) => Promise<{ answered: boolean; answer?: string }>;
+}
+
+export interface ToolExecutionResult {
+  summary: string;
+  outputText: string;
+  exitCode?: number;
+  changedFiles?: string[];
+  diffPreview?: string;
+  artifactId?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ToolDefinition<TInput = unknown> {
+  readonly name: string;
+  readonly verb: string;
+  readonly description: string;
+  readonly category: ActionCategory;
+  readonly risk: RiskLevel;
+  readonly readOnly: boolean;
+  readonly concurrencySafe: boolean;
+  readonly timeoutMs?: number;
+  readonly profiles?: readonly AgentProfileId[];
+  readonly inputSchema: z.ZodType<TInput>;
+  describeTarget(input: TInput): string;
+  resolvePath?(input: TInput): string | undefined;
+  describeReason?(input: TInput): string;
+  canApproveSession?(input: TInput): boolean;
+  execute(input: TInput, ctx: ToolContext): Promise<ToolExecutionResult>;
+}

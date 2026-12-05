@@ -1,2 +1,45 @@
 export { HARNESS_CLI_NAME, HARNESS_NAME, HARNESS_VERSION } from "./shared/version.ts";
 export { HarnessError, type HarnessErrorCode } from "./shared/errors.ts";
+export { sanitizeTerminalText, redactSecrets, maskApiKey } from "./shared/sanitize.ts";
+export {
+  HarnessConfigSchema,
+  ExecutionBudgetsSchema,
+  loadConfig,
+  saveConfig,
+  type HarnessConfig,
+  type ExecutionBudgets,
+  type AgentProfileId,
+  type CodingMode,
+} from "./config/schema.ts";
+export {
+  HarnessRuntime,
+  type HarnessRuntimeOptions,
+  type SubmitTaskOptions,
+} from "./core/runtime.ts";
+export type {
+  RuntimeEvent,
+  RuntimeEventKind,
+  RuntimeEventPayloads,
+  RunState,
+  RunOutcomeKind,
+  UsageSnapshot,
+  PlanStepView,
+} from "./core/events/types.ts";
+export type {
+  ModelProvider,
+  ModelInfo,
+  ModelRequest,
+  ProviderStreamEvent,
+  ProviderFinishReason,
+  NormalizedMessage,
+  NormalizedMessagePart,
+} from "./core/providers/types.ts";
+export { ScriptedMockProvider, type ScriptedMockStep } from "./core/providers/mock.ts";
+export { DeepSeekProvider } from "./core/providers/deepseek.ts";
+export type { RunResult } from "./core/agent/loop.ts";
+export type { ToolDefinition, ToolContext, ToolExecutionResult } from "./core/tools/types.ts";
+export type {
+  ApprovalRecord,
+  ApprovalHandler,
+  PermissionEvaluation,
+} from "./core/permissions/types.ts";

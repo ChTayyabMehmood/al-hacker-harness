@@ -31,12 +31,25 @@ import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registr
 import type { ModelInfo, ModelProvider } from "./providers/types.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
 import { lsTool } from "./tools/builtin/ls.ts";
+import { globTool } from "./tools/builtin/glob.ts";
+import { readTool } from "./tools/builtin/read.ts";
+import { grepTool } from "./tools/builtin/grep.ts";
+import { writeTool } from "./tools/builtin/write.ts";
+import { editTool } from "./tools/builtin/edit.ts";
+import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
+import { shellTool } from "./tools/builtin/shell.ts";
+import { gitDiffTool, gitStatusTool } from "./tools/builtin/git.ts";
+import { todoTool } from "./tools/builtin/todo.ts";
+import { askUserTool } from "./tools/builtin/ask-user.ts";
+import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
+import { LocalArtifactStore } from "./telemetry/artifacts.ts";
 import { ToolExecutor, ToolRegistry } from "./tools/registry.ts";
 import type { ArtifactStoreRef, ToolDefinition } from "./tools/types.ts";
 
 export interface HarnessRuntimeOptions {
   dbPath?: string;
   configPath?: string;
+  artifactDir?: string;
   config?: HarnessConfig;
   credentials?: CredentialStore;
   logger?: AppLogger;
@@ -83,6 +96,7 @@ export class HarnessRuntime {
   public readonly tools: ToolRegistry;
   public readonly executor: ToolExecutor;
   public readonly logger: AppLogger;
+  public readonly artifactStore: LocalArtifactStore;
   public artifacts?: ArtifactStoreRef;
   private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
   private readonly activeRunsById = new Map<string, ActiveRunEntry>();
@@ -101,6 +115,7 @@ export class HarnessRuntime {
     this.providers = new ProviderRegistry();
     this.tools = new ToolRegistry();
     this.executor = new ToolExecutor(this.tools, this.permissions, this.events);
+    this.artifactStore = new LocalArtifactStore(this.db, { baseDir: options.artifactDir });
     this.artifacts = options.artifacts;
 
     if (options.providers && options.providers.length > 0) {
@@ -120,6 +135,18 @@ export class HarnessRuntime {
     if (options.registerDefaultTools !== false) {
       this.tools.register(echoTool);
       this.tools.register(lsTool);
+      this.tools.register(globTool);
+      this.tools.register(readTool);
+      this.tools.register(grepTool);
+      this.tools.register(writeTool);
+      this.tools.register(editTool);
+      this.tools.register(applyPatchTool);
+      this.tools.register(shellTool);
+      this.tools.register(gitStatusTool);
+      this.tools.register(gitDiffTool);
+      this.tools.register(todoTool);
+      this.tools.register(askUserTool);
+      this.tools.register(createReadArtifactTool(this.artifactStore));
     }
   }
 
@@ -251,6 +278,9 @@ export class HarnessRuntime {
       : undefined;
 
     try {
+      const knownSecrets = this.credentials.getKnownSecrets();
+      const runArtifacts =
+        this.artifacts ?? this.artifactStore.forSession(session.id, runId, knownSecrets);
       const result = await executeAgentRun({
         sessionId: session.id,
         runId,
@@ -262,12 +292,12 @@ export class HarnessRuntime {
         modelId,
         thinkingEnabled: options.thinkingEnabled ?? this.config.provider.thinkingEnabled,
         budgets: this.config.budgets,
-        knownSecrets: this.credentials.getKnownSecrets(),
+        knownSecrets,
         db: this.db,
         events: this.events,
         registry: this.tools,
         executor: this.executor,
-        artifacts: this.artifacts,
+        artifacts: runArtifacts,
         approvalHandler,
         signal: controller.signal,
         buildSystemContext: options.buildSystemContext,

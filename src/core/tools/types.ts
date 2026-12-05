@@ -53,6 +53,7 @@ export interface ToolDefinition<TInput = unknown> {
   readonly inputSchema: z.ZodType<TInput>;
   describeTarget(input: TInput): string;
   resolvePath?(input: TInput): string | undefined;
+  resolvePaths?(input: TInput): string[];
   describeReason?(input: TInput): string;
   canApproveSession?(input: TInput): boolean;
   execute(input: TInput, ctx: ToolContext): Promise<ToolExecutionResult>;

@@ -162,12 +162,60 @@ export class ToolExecutor {
     }
 
     const validArgs = parsed.data;
-    const rawTarget = sanitizeTerminalText(tool.describeTarget(validArgs));
+    const rawTarget = redactSecrets(
+      sanitizeTerminalText(tool.describeTarget(validArgs)),
+      input.knownSecrets,
+    );
     let canonicalPath: string | undefined;
     const rawPath = tool.resolvePath?.(validArgs);
     if (rawPath !== undefined) {
       const resolved = resolveCanonicalTarget(rawPath, input.workspaceRoot);
       canonicalPath = resolved.canonicalPath;
+    }
+
+    // Validate multi-path tools (e.g., apply_patch, batch_move) against workspace boundaries & sensitive files.
+    const extraPaths = tool.resolvePaths?.(validArgs) ?? [];
+    for (const p of extraPaths) {
+      const resolvedExtra = resolveCanonicalTarget(p, input.workspaceRoot);
+      const extraEval = this.permissions.evaluate({
+        sessionId: input.sessionId,
+        runId: input.runId,
+        profile: input.profile,
+        mode: input.mode,
+        workspaceRoot: input.workspaceRoot,
+        toolName: tool.name,
+        category: tool.category,
+        operation: tool.verb,
+        target: p,
+        canonicalPath: resolvedExtra.canonicalPath,
+        risk: tool.risk,
+        reason: `${tool.verb} ${p}`,
+      });
+      if (extraEval.decision === "deny") {
+        const durationMs = Date.now() - startMs;
+        this.events.emit(
+          "tool.failed",
+          input.sessionId,
+          {
+            toolCallId: input.toolCallId,
+            toolName: tool.name,
+            verb: tool.verb,
+            target: rawTarget,
+            durationMs,
+            errorCode: "PERMISSION_DENIED",
+            errorMessage: extraEval.reason,
+            denied: true,
+          },
+          input.runId,
+        );
+        return {
+          ok: false,
+          status: "denied",
+          durationMs,
+          errorCode: "PERMISSION_DENIED",
+          errorMessage: extraEval.reason,
+        };
+      }
     }
 
     this.events.emit(
@@ -298,24 +346,50 @@ export class ToolExecutor {
         decisionResult = await input.approvalHandler(approvalRecord, input.signal);
       } catch (err) {
         const durationMs = Date.now() - startMs;
+        const isCancel =
+          input.signal.aborted || (err instanceof HarnessError && err.code === "CANCELLED");
+        if (isCancel) {
+          this.events.emit(
+            "tool.cancelled",
+            input.sessionId,
+            {
+              toolCallId: input.toolCallId,
+              toolName: tool.name,
+              verb: tool.verb,
+              target: rawTarget,
+              reason: err instanceof Error ? err.message : "Approval cancelled",
+            },
+            input.runId,
+          );
+          return {
+            ok: false,
+            status: "cancelled",
+            durationMs,
+            errorCode: "CANCELLED",
+            errorMessage: "Approval cancelled",
+          };
+        }
+        const msg = err instanceof Error ? err.message : String(err);
         this.events.emit(
-          "tool.cancelled",
+          "tool.failed",
           input.sessionId,
           {
             toolCallId: input.toolCallId,
             toolName: tool.name,
             verb: tool.verb,
             target: rawTarget,
-            reason: err instanceof Error ? err.message : "Approval cancelled",
+            durationMs,
+            errorCode: err instanceof HarnessError ? err.code : "INTERNAL_ERROR",
+            errorMessage: msg,
           },
           input.runId,
         );
         return {
           ok: false,
-          status: "cancelled",
+          status: "failed",
           durationMs,
-          errorCode: "CANCELLED",
-          errorMessage: "Approval cancelled",
+          errorCode: err instanceof HarnessError ? err.code : "INTERNAL_ERROR",
+          errorMessage: msg,
         };
       }
 

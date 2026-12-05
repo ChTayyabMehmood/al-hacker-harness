@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { CodingMode } from "../../config/schema.ts";
+import { classifyCommand } from "../../infrastructure/process/runner.ts";
 import type { PermissionEvaluation, PermissionRequest } from "./types.ts";
 
 const SENSITIVE_BASENAMES = new Set([
@@ -163,6 +164,36 @@ export class PermissionEngine {
           canApproveSession: false,
         };
       }
+    }
+
+    // 3b. Execute commands: classify risk deterministically inside permission engine.
+    if (req.category === "execute") {
+      const cmdClass = classifyCommand(req.target);
+      if (cmdClass.privilegeEscalation || cmdClass.destructive) {
+        return {
+          decision: "deny",
+          reason: `Command blocked by security policy (${cmdClass.scope}): ${req.target}`,
+          scope: cmdClass.scope,
+          ruleKey,
+          canApproveSession: false,
+        };
+      }
+      if (cmdClass.canApproveSession && this.sessionRules.has(ruleKey)) {
+        return {
+          decision: "allow",
+          reason: "Authorized by matching session command rule",
+          scope: `session:${cmdClass.scope}`,
+          ruleKey,
+          canApproveSession: true,
+        };
+      }
+      return {
+        decision: "ask",
+        reason: req.reason || `Command execution requires authorization`,
+        scope: cmdClass.scope,
+        ruleKey,
+        canApproveSession: cmdClass.canApproveSession && (req.canApproveSession ?? true),
+      };
     }
 
     // 4. Symlink escape or path outside trusted workspace.

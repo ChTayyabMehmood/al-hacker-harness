@@ -16,6 +16,7 @@ import type { ArtifactStoreRef } from "../tools/types.ts";
 import type { DispatchedToolOutcome, ToolExecutor, ToolRegistry } from "../tools/registry.ts";
 import { getAgentProfile } from "./profiles.ts";
 import { RunStateController } from "./state.ts";
+import { sanitizeMessagesForProvider } from "../context/sanitize.ts";
 
 export interface RunExecutionParams {
   sessionId: string;
@@ -383,11 +384,17 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           }
           refreshedMessages.push(...refreshedHistory);
 
+          const providerMessages = sanitizeMessagesForProvider(
+            refreshedMessages,
+            params.provider.id,
+            params.modelId,
+          );
+
           const stream = params.provider.stream(
             {
               modelId: params.modelId,
               systemPrompt,
-              messages: refreshedMessages,
+              messages: providerMessages,
               tools: toolSpecs,
               thinkingEnabled: params.thinkingEnabled,
             },
@@ -448,8 +455,10 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
               );
             }
           }
+          usageTracker.recordApiRequest(true);
           streamSucceeded = true;
         } catch (err) {
+          usageTracker.recordApiRequest(false);
           if (params.signal.aborted) {
             return finalize("cancelled", "Task cancelled during generation");
           }
@@ -469,7 +478,17 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
             );
             const baseBackoff = 250 * 2 ** (attempt - 1);
             const jitter = Math.floor(Math.random() * 150);
-            await sleepWithAbort(baseBackoff + jitter, params.signal);
+            const headerDelay =
+              typeof hErr.details?.retryAfterMs === "number" ? hErr.details.retryAfterMs : 0;
+            const remainingBudgetMs = Math.max(
+              0,
+              params.budgets.maxWallTimeMs - (Date.now() - startedAtMs) - 500,
+            );
+            const delayMs = Math.min(
+              Math.max(baseBackoff + jitter, headerDelay),
+              remainingBudgetMs,
+            );
+            await sleepWithAbort(delayMs, params.signal);
             state.transition("GENERATING", `retrying model step ${stepsExecuted}`);
             continue;
           }
@@ -518,7 +537,14 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       if (assistantParts.length > 0) {
         params.db.appendMessage(
           params.sessionId,
-          { role: "assistant", content: assistantParts },
+          {
+            role: "assistant",
+            content: assistantParts,
+            providerMetadata: {
+              providerId: params.provider.id,
+              modelId: params.modelId,
+            },
+          },
           params.runId,
         );
       }

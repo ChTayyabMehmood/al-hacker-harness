@@ -1,5 +1,6 @@
 import os from "node:os";
 import { z } from "zod";
+import type { HarnessConfig } from "../../../config/schema.ts";
 import { HarnessError } from "../../../shared/errors.ts";
 import type { ToolDefinition } from "../types.ts";
 
@@ -157,3 +158,132 @@ export const webFetchTool: ToolDefinition<z.infer<typeof WebFetchSchema>> = {
     }
   },
 };
+
+const WeatherSchema = z.object({
+  location: z.string().min(1).max(120),
+});
+
+export function createWeatherTool(
+  config: HarnessConfig,
+): ToolDefinition<z.infer<typeof WeatherSchema>> {
+  return {
+    name: "weather",
+    verb: "Weather",
+    description:
+      "Fetch real current weather for a city using Open-Meteo (requires network & config).",
+    category: "network",
+    risk: "low",
+    readOnly: true,
+    concurrencySafe: true,
+    profiles: ["personal"],
+    inputSchema: WeatherSchema,
+    describeTarget: (i) => i.location,
+    async execute(input, ctx) {
+      if (!config.tools.weather.enabled) {
+        throw new HarnessError(
+          "UNSUPPORTED_CAPABILITY",
+          "weather tool is disabled in configuration (tools.weather.enabled = false).",
+        );
+      }
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(input.location)}&count=1&format=json`;
+      const geoRes = await fetch(geoUrl, { signal: ctx.signal });
+      if (!geoRes.ok) {
+        throw new HarnessError("NETWORK_ERROR", `Weather geocoding failed (HTTP ${geoRes.status})`);
+      }
+      const geo = (await geoRes.json()) as {
+        results?: Array<{ name: string; country?: string; latitude: number; longitude: number }>;
+      };
+      const place = geo.results?.[0];
+      if (!place) {
+        throw new HarnessError("NOT_FOUND", `No location match found for "${input.location}"`);
+      }
+
+      const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code`;
+      const fRes = await fetch(forecastUrl, { signal: ctx.signal });
+      if (!fRes.ok) {
+        throw new HarnessError("NETWORK_ERROR", `Weather forecast failed (HTTP ${fRes.status})`);
+      }
+      const forecast = (await fRes.json()) as {
+        current?: {
+          temperature_2m?: number;
+          relative_humidity_2m?: number;
+          wind_speed_10m?: number;
+          weather_code?: number;
+        };
+      };
+      const cur = forecast.current ?? {};
+      const report = {
+        location: place.country ? `${place.name}, ${place.country}` : place.name,
+        temperatureC: cur.temperature_2m ?? null,
+        humidityPct: cur.relative_humidity_2m ?? null,
+        windSpeedKmh: cur.wind_speed_10m ?? null,
+        weatherCode: cur.weather_code ?? null,
+        source: "open-meteo.com",
+      };
+      return {
+        summary: `${report.location}: ${report.temperatureC ?? "?"}°C`,
+        outputText: JSON.stringify(report, null, 2),
+      };
+    },
+  };
+}
+
+const WebSearchSchema = z.object({
+  query: z.string().min(1).max(300),
+  limit: z.number().int().min(1).max(10).default(5),
+});
+
+export function createWebSearchTool(
+  config: HarnessConfig,
+): ToolDefinition<z.infer<typeof WebSearchSchema>> {
+  return {
+    name: "web_search",
+    verb: "SearchWeb",
+    description:
+      "Search the web via a configured search endpoint (explicitly unavailable unless configured).",
+    category: "network",
+    risk: "low",
+    readOnly: true,
+    concurrencySafe: true,
+    profiles: ["personal"],
+    inputSchema: WebSearchSchema,
+    describeTarget: (i) => i.query,
+    async execute(input, ctx) {
+      if (!config.tools.webSearch.enabled || !config.tools.webSearch.endpoint) {
+        throw new HarnessError(
+          "UNSUPPORTED_CAPABILITY",
+          "web_search is not configured. Set tools.webSearch.enabled=true and tools.webSearch.endpoint in config.jsonc.",
+        );
+      }
+      const parsed = new URL(config.tools.webSearch.endpoint);
+      if (isPrivateOrLocalHost(parsed.hostname)) {
+        throw new HarnessError(
+          "PERMISSION_DENIED",
+          `Blocked private/local search endpoint: ${parsed.hostname}`,
+        );
+      }
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (config.tools.webSearch.apiKeyEnv) {
+        const key = process.env[config.tools.webSearch.apiKeyEnv]?.trim();
+        if (!key) {
+          throw new HarnessError(
+            "AUTH_ERROR",
+            `Missing configured search API key env var ${config.tools.webSearch.apiKeyEnv}`,
+          );
+        }
+        headers.Authorization = `Bearer ${key}`;
+      }
+      parsed.searchParams.set("q", input.query);
+      parsed.searchParams.set("limit", String(input.limit));
+      const res = await fetch(parsed.toString(), { headers, signal: ctx.signal });
+      if (!res.ok) {
+        throw new HarnessError("NETWORK_ERROR", `Web search failed (HTTP ${res.status})`);
+      }
+      const text = await res.text();
+      return {
+        summary: `web_search HTTP ${res.status}`,
+        outputText: text.slice(0, 32_000),
+      };
+    },
+  };
+}

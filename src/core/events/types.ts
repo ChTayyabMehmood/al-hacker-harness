@@ -24,8 +24,12 @@ export interface UsageSnapshot {
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;
+  uncachedInputTokens?: number;
   reasoningTokens: number;
   totalTokens: number;
+  apiRequestsTotal?: number;
+  apiRequestsFailed?: number;
+  elapsedMs?: number;
   estimatedCostUsd: number | null;
   currency: "USD";
   source: "provider" | "estimated" | "mixed";

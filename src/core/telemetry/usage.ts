@@ -24,6 +24,9 @@ export class UsageTracker {
   private reasoningTokens = 0;
   private totalTokens = 0;
   private contextUsedTokens = 0;
+  private apiRequestsTotal = 0;
+  private apiRequestsFailed = 0;
+  private readonly startedAtMs = Date.now();
   private sawProvider = false;
   private sawEstimated = false;
   private readonly contextWindowTokens: number | null;
@@ -38,6 +41,13 @@ export class UsageTracker {
     this.contextWindowTokens = options?.contextWindowTokens ?? null;
     this.outputReserveTokens = options?.outputReserveTokens ?? 4096;
     this.pricing = options?.pricing;
+  }
+
+  recordApiRequest(succeeded: boolean): void {
+    this.apiRequestsTotal += 1;
+    if (!succeeded) {
+      this.apiRequestsFailed += 1;
+    }
   }
 
   recordStep(stepUsage: StepUsage): void {
@@ -86,8 +96,12 @@ export class UsageTracker {
       inputTokens: this.inputTokens,
       outputTokens: this.outputTokens,
       cachedInputTokens: this.cachedInputTokens,
+      uncachedInputTokens: Math.max(0, this.inputTokens - this.cachedInputTokens),
       reasoningTokens: this.reasoningTokens,
       totalTokens: this.totalTokens,
+      apiRequestsTotal: this.apiRequestsTotal,
+      apiRequestsFailed: this.apiRequestsFailed,
+      elapsedMs: Date.now() - this.startedAtMs,
       estimatedCostUsd: this.getEstimatedCostUsd(),
       currency: "USD",
       source,

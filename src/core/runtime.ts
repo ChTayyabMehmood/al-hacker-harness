@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import {
   type AgentProfileId,
   type CodingMode,
@@ -33,14 +34,30 @@ import { buildDefaultProviders, buildProviderFromCustomConfig } from "./provider
 import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registry.ts";
 import type { ConnectionValidationResult, ModelInfo, ModelProvider } from "./providers/types.ts";
 import { McpManager } from "./mcp/client.ts";
+import { LspManager } from "./lsp/manager.ts";
 import { TaskScheduler } from "./scheduler/scheduler.ts";
+import {
+  CheckpointManager,
+  type RevertPreview,
+  type RevertResult,
+} from "./sessions/checkpoints.ts";
 import { SkillEngine, type SkillEntry } from "./skills/engine.ts";
 import { LocalArtifactStore } from "./telemetry/artifacts.ts";
+import { BackgroundProcessManager } from "../infrastructure/process/bg-manager.ts";
 import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
 import { askUserTool } from "./tools/builtin/ask-user.ts";
+import { createBgProcessTools } from "./tools/builtin/bg-process.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
 import { editTool } from "./tools/builtin/edit.ts";
-import { gitDiffTool, gitStatusTool } from "./tools/builtin/git.ts";
+import {
+  gitBranchTool,
+  gitCommitTool,
+  gitDiffTool,
+  gitLogTool,
+  gitStatusTool,
+  gitWorktreeTool,
+} from "./tools/builtin/git.ts";
+import { createLspTools } from "./tools/builtin/lsp-tools.ts";
 import { globTool } from "./tools/builtin/glob.ts";
 import { grepTool } from "./tools/builtin/grep.ts";
 import { lsTool } from "./tools/builtin/ls.ts";
@@ -76,6 +93,7 @@ export interface HarnessRuntimeOptions {
   dbPath?: string;
   configPath?: string;
   artifactDir?: string;
+  bgLogDir?: string;
   skillRoots?: Array<{ path: string; trusted: boolean }>;
   config?: HarnessConfig;
   credentials?: CredentialStore;
@@ -128,6 +146,9 @@ export class HarnessRuntime {
   public readonly memory: MemoryManager;
   public readonly context: ContextAssembler;
   public readonly mcp: McpManager;
+  public readonly lsp: LspManager;
+  public readonly checkpoints: CheckpointManager;
+  public readonly bgProcesses: BackgroundProcessManager;
   public readonly scheduler: TaskScheduler;
   public artifacts?: ArtifactStoreRef;
   private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
@@ -146,9 +167,23 @@ export class HarnessRuntime {
     this.permissions = new PermissionEngine();
     this.providers = new ProviderRegistry();
     this.tools = new ToolRegistry();
-    this.executor = new ToolExecutor(this.tools, this.permissions, this.events);
+    this.checkpoints = new CheckpointManager(this.db);
+    this.executor = new ToolExecutor(this.tools, this.permissions, this.events, {
+      onBeforeMutate: (sessionId, runId, workspaceRoot, canonicalPaths) => {
+        this.checkpoints.recordPreEditPaths(sessionId, runId, workspaceRoot, canonicalPaths);
+      },
+    });
     this.artifactStore = new LocalArtifactStore(this.db, { baseDir: options.artifactDir });
     this.artifacts = options.artifacts;
+
+    const bgLogDir =
+      options.bgLogDir ??
+      (options.artifactDir
+        ? join(dirname(resolve(options.artifactDir)), "bg-logs")
+        : options.dbPath && options.dbPath !== ":memory:"
+          ? join(dirname(resolve(options.dbPath)), "bg-logs")
+          : join(tmpdir(), `alhacker-bg-${process.pid}`));
+    this.bgProcesses = new BackgroundProcessManager(this.db, { logDir: bgLogDir });
 
     const defaultSkillRoots = options.skillRoots ?? [
       { path: resolve(process.cwd(), "skills"), trusted: true },
@@ -158,6 +193,7 @@ export class HarnessRuntime {
     this.memory = new MemoryManager(this.db);
     this.context = new ContextAssembler(this.db, this.skills, this.memory);
     this.mcp = new McpManager(this.config.mcpServers);
+    this.lsp = new LspManager({ enabled: this.config.lsp?.enabled ?? true });
     this.scheduler = new TaskScheduler(this.db);
 
     if (options.providers && options.providers.length > 0) {
@@ -182,6 +218,10 @@ export class HarnessRuntime {
       this.tools.register(shellTool);
       this.tools.register(gitStatusTool);
       this.tools.register(gitDiffTool);
+      this.tools.register(gitLogTool);
+      this.tools.register(gitBranchTool);
+      this.tools.register(gitCommitTool);
+      this.tools.register(gitWorktreeTool);
       this.tools.register(todoTool);
       this.tools.register(askUserTool);
       this.tools.register(createSkillTool(this.skills));
@@ -205,6 +245,12 @@ export class HarnessRuntime {
       for (const mcpTool of createMcpResourceTools(this.mcp)) {
         this.tools.register(mcpTool);
       }
+      for (const lspTool of createLspTools(this.lsp)) {
+        this.tools.register(lspTool);
+      }
+      for (const bgTool of createBgProcessTools(this.bgProcesses)) {
+        this.tools.register(bgTool);
+      }
       this.tools.register(
         createTaskTool({
           db: this.db,
@@ -222,6 +268,8 @@ export class HarnessRuntime {
       active.controller.abort();
     }
     void this.mcp.closeAll(this.tools);
+    void this.lsp.shutdownAll();
+    void this.bgProcesses.closeAll();
     this.db.close();
   }
 
@@ -388,9 +436,22 @@ export class HarnessRuntime {
         onAskUser: options.onAskUser,
       });
 
+      this.checkpoints.finalizeRunCheckpoint(
+        session.id,
+        runId,
+        session.workspaceRoot,
+        options.prompt.slice(0, 80),
+        result.changedFiles,
+      );
       this.completedResults.set(runId, result);
       return result;
     } finally {
+      this.checkpoints.finalizeRunCheckpoint(
+        session.id,
+        runId,
+        session.workspaceRoot,
+        options.prompt.slice(0, 80),
+      );
       this.activeRunsBySession.delete(session.id);
       this.activeRunsById.delete(runId);
     }
@@ -579,10 +640,7 @@ export class HarnessRuntime {
     return this.mcp.refreshTools(name, this.tools);
   }
 
-  saveAndRegisterMcpServer(
-    name: string,
-    entry: HarnessConfig["mcpServers"][string],
-  ): void {
+  saveAndRegisterMcpServer(name: string, entry: HarnessConfig["mcpServers"][string]): void {
     this.config.mcpServers[name] = entry;
     this.mcp.registerConfig(name, entry);
     saveConfig(this.config, this.configPath);
@@ -600,6 +658,32 @@ export class HarnessRuntime {
 
   listDelegatedTasks(sessionId?: string) {
     return this.db.listTasks(sessionId);
+  }
+
+  listCheckpoints(sessionId: string) {
+    return this.checkpoints.listCheckpoints(sessionId);
+  }
+
+  previewUndo(sessionId: string, checkpointId?: string): RevertPreview {
+    return this.checkpoints.previewRevert(sessionId, checkpointId);
+  }
+
+  undoTurn(sessionId: string, options?: { checkpointId?: string; force?: boolean }): RevertResult {
+    if (this.activeRunsBySession.has(sessionId)) {
+      throw new HarnessError("CONFLICT", "Cannot undo turn edits while a run is active");
+    }
+    return this.checkpoints.applyRevert(sessionId, options);
+  }
+
+  forkSession(sessionId: string, options?: { upToSeq?: number; title?: string }): SessionRecord {
+    const forked = this.checkpoints.forkSession(sessionId, options);
+    this.events.emit("session.created", forked.id, {
+      title: forked.title,
+      workspaceRoot: forked.workspaceRoot,
+      profile: forked.profile,
+      mode: forked.mode,
+    });
+    return forked;
   }
 
   saveDefaultProviderConfig(providerId: string, modelId: string): void {

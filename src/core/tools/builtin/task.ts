@@ -54,7 +54,12 @@ const ROLE_SPECS: Record<SubagentRole, SubagentRoleSpec> = {
   },
   research: {
     readOnly: true,
-    allowedTools: new Set([...READ_ONLY_BASE, "memory_search", "mcp_list_resources", "mcp_read_resource"]),
+    allowedTools: new Set([
+      ...READ_ONLY_BASE,
+      "memory_search",
+      "mcp_list_resources",
+      "mcp_read_resource",
+    ]),
     defaultPromptPrefix:
       "Research codebase structure, specs, and references read-only; return concise citations.",
   },
@@ -156,8 +161,7 @@ async function runSingleSubagent(
       "Cannot delegate write-capable 'implement' subagent from read-only Plan mode",
     );
   }
-  const childMode: CodingMode =
-    ctx.mode === "plan" || roleSpec.readOnly ? "plan" : "build";
+  const childMode: CodingMode = ctx.mode === "plan" || roleSpec.readOnly ? "plan" : "build";
 
   const exhausted = ledger.exhaustedReason();
   if (exhausted) {
@@ -312,7 +316,8 @@ async function runSingleSubagent(
       taskId,
       ok: result.outcome === "completed",
       subagent: item.subagent,
-      summary: result.outcome === "completed" ? conciseSummary : (result.errorMessage ?? conciseSummary),
+      summary:
+        result.outcome === "completed" ? conciseSummary : (result.errorMessage ?? conciseSummary),
       changedFiles: result.changedFiles,
       artifactId,
     };
@@ -377,9 +382,7 @@ export function createTaskTool(deps: {
 
         for (let i = 0; i < parallelQueue.length; i += MAX_PARALLEL_SUBAGENTS) {
           const batch = parallelQueue.slice(i, i + MAX_PARALLEL_SUBAGENTS);
-          const batchResults = await Promise.all(
-            batch.map((b) => runSingleSubagent(b, ctx, deps)),
-          );
+          const batchResults = await Promise.all(batch.map((b) => runSingleSubagent(b, ctx, deps)));
           results.push(...batchResults);
         }
 

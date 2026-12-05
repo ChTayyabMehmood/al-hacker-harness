@@ -774,7 +774,9 @@ export function OverlayHost({
         <box style={{ flexDirection: "column" }}>
           <text style={{ fg: theme.text.secondary }}>/tasks</text>
           {overlay.tasks.length === 0 ? (
-            <text style={{ fg: theme.text.secondary }}>No delegated subagent tasks in session.</text>
+            <text style={{ fg: theme.text.secondary }}>
+              No delegated subagent tasks in session.
+            </text>
           ) : (
             overlay.tasks.slice(0, 10).map((t, idx) => {
               const focused = idx === overlay.selectedIdx;
@@ -825,7 +827,9 @@ export function OverlayHost({
                     </span>
                   </text>
                   {focused && s.lastError && (
-                    <text style={{ fg: theme.status.error }}>{`    ${s.lastError.slice(0, 68)}`}</text>
+                    <text
+                      style={{ fg: theme.status.error }}
+                    >{`    ${s.lastError.slice(0, 68)}`}</text>
                   )}
                 </box>
               );

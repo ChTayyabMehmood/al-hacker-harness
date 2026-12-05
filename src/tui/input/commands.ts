@@ -11,6 +11,8 @@ export type CanonicalSlashCommand =
   | "/build"
   | "/new"
   | "/sessions"
+  | "/undo"
+  | "/fork"
   | "/tasks"
   | "/skills"
   | "/tools"
@@ -85,6 +87,18 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
     command: "/sessions",
     aliases: ["/resume"],
     description: "Search, resume, rename, or delete sessions",
+    available: true,
+  },
+  {
+    command: "/undo",
+    aliases: ["/revert"],
+    description: "Revert last file-editing turn safely (detects conflicts)",
+    available: true,
+  },
+  {
+    command: "/fork",
+    aliases: [],
+    description: "Branch current conversation into a forked session",
     available: true,
   },
   {

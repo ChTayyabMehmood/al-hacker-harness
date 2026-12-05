@@ -1406,7 +1406,9 @@ export class HarnessDatabase {
     const tx = this.db.transaction(() => {
       this.db.run("DELETE FROM schedule_leases WHERE leased_until <= ?", [nowIso]);
       const existing = this.db
-        .query<{ owner_id: string }, [string]>("SELECT owner_id FROM schedule_leases WHERE task_id = ?")
+        .query<{ owner_id: string }, [string]>(
+          "SELECT owner_id FROM schedule_leases WHERE task_id = ?",
+        )
         .get(taskId);
       if (existing && existing.owner_id !== ownerId) {
         return false;
@@ -1421,7 +1423,10 @@ export class HarnessDatabase {
   }
 
   releaseScheduleLease(taskId: string, ownerId: string): void {
-    this.db.run("DELETE FROM schedule_leases WHERE task_id = ? AND owner_id = ?", [taskId, ownerId]);
+    this.db.run("DELETE FROM schedule_leases WHERE task_id = ? AND owner_id = ?", [
+      taskId,
+      ownerId,
+    ]);
   }
 
   recordScheduleRun(run: ScheduleRunRow): void {

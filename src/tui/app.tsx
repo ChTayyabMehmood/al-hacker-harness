@@ -195,7 +195,7 @@ export function AppShell({
   );
 
   const openOverlayForCommand = useCallback(
-    async (cmd: string) => {
+    async (cmd: string, args = "") => {
       const s = stateRef.current;
       switch (cmd) {
         case "/connect":
@@ -314,6 +314,49 @@ export function AppShell({
             selectedIdx: 0,
           });
           return;
+        case "/undo": {
+          if (s.runState !== "IDLE") {
+            pushSystemMessage("Cancel the active run before undoing turn changes.", "warning");
+            return;
+          }
+          const force = args.trim().includes("--force") || args.trim() === "force";
+          try {
+            const res = runtime.undoTurn(s.sessionId, { force });
+            pushSystemMessage(
+              `Reverted checkpoint ${res.checkpointId}: restored [${res.restoredFiles.join(", ") || "none"}], deleted [${res.deletedFiles.join(", ") || "none"}].`,
+            );
+          } catch (err) {
+            pushSystemMessage(err instanceof Error ? err.message : String(err), "warning");
+          }
+          return;
+        }
+        case "/fork": {
+          if (s.runState !== "IDLE") {
+            pushSystemMessage("Wait for the active run to finish before forking.", "warning");
+            return;
+          }
+          try {
+            const customTitle = args.trim() || undefined;
+            const forked = runtime.forkSession(s.sessionId, { title: customTitle });
+            setTuiState(
+              createInitialTuiState({
+                sessionId: forked.id,
+                sessionTitle: forked.title,
+                workspaceRoot: forked.workspaceRoot,
+                profile: forked.profile,
+                mode: forked.mode,
+                providerId: forked.providerId,
+                modelId: forked.modelId,
+                providerConfigured: s.providerConfigured,
+                outputReserveTokens: runtime.config.budgets.outputReserveTokens,
+              }),
+            );
+            pushSystemMessage(`Forked conversation into session ${forked.id} ("${forked.title}").`);
+          } catch (err) {
+            pushSystemMessage(err instanceof Error ? err.message : String(err), "error");
+          }
+          return;
+        }
         case "/tasks":
           setOverlay({
             kind: "tasks",
@@ -440,7 +483,7 @@ export function AppShell({
         if (matched.command) {
           setDraft("");
           setSlashMatchesIdx(0);
-          await openOverlayForCommand(matched.command);
+          await openOverlayForCommand(matched.command, matched.args);
           return;
         }
         // If user typed a slash prefix (e.g. "/doct") and pressed Enter, run the selected/unique completion.
@@ -1142,7 +1185,9 @@ export function AppShell({
                 ? {
                     ...curr,
                     servers: runtime.mcp.listServers(),
-                    message: ok ? `Disconnected ${selected.name}.` : `${selected.name} not connected.`,
+                    message: ok
+                      ? `Disconnected ${selected.name}.`
+                      : `${selected.name} not connected.`,
                   }
                 : curr,
             );

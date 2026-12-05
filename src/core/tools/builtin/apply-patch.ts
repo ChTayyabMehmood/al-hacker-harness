@@ -5,6 +5,7 @@ import {
   atomicWriteFile,
   computeSimpleDiff,
   detectLineEnding,
+  isProbablyBinary,
   normalizeLineEndings,
 } from "../../../infrastructure/filesystem/safe-io.ts";
 import { HarnessError } from "../../../shared/errors.ts";
@@ -77,6 +78,12 @@ export const applyPatchTool: ToolDefinition<z.infer<typeof ApplyPatchInputSchema
             `create operation requires content: ${op.path}`,
           );
         }
+        if (op.content.includes("\0") || isProbablyBinary(Buffer.from(op.content, "utf8"))) {
+          throw new HarnessError(
+            "VALIDATION_ERROR",
+            `Cannot create binary content via apply_patch: ${op.path}`,
+          );
+        }
         staged.push({
           canonicalPath: resolved.canonicalPath,
           relPath,
@@ -91,7 +98,23 @@ export const applyPatchTool: ToolDefinition<z.infer<typeof ApplyPatchInputSchema
             `replace operation requires content: ${op.path}`,
           );
         }
-        const beforeRaw = existed ? readFileSync(resolved.canonicalPath, "utf8") : "";
+        if (op.content.includes("\0") || isProbablyBinary(Buffer.from(op.content, "utf8"))) {
+          throw new HarnessError(
+            "VALIDATION_ERROR",
+            `Cannot write binary content via apply_patch: ${op.path}`,
+          );
+        }
+        let beforeRaw = "";
+        if (existed) {
+          const buf = readFileSync(resolved.canonicalPath);
+          if (isProbablyBinary(buf)) {
+            throw new HarnessError(
+              "VALIDATION_ERROR",
+              `Cannot replace binary file via apply_patch: ${op.path}`,
+            );
+          }
+          beforeRaw = buf.toString("utf8");
+        }
         const eol = existed ? detectLineEnding(beforeRaw) : "\n";
         staged.push({
           canonicalPath: resolved.canonicalPath,
@@ -107,11 +130,24 @@ export const applyPatchTool: ToolDefinition<z.infer<typeof ApplyPatchInputSchema
         if (!op.hunks || op.hunks.length === 0) {
           throw new HarnessError("VALIDATION_ERROR", `modify operation requires hunks: ${op.path}`);
         }
-        const beforeRaw = readFileSync(resolved.canonicalPath, "utf8");
+        const beforeBuf = readFileSync(resolved.canonicalPath);
+        if (isProbablyBinary(beforeBuf)) {
+          throw new HarnessError(
+            "VALIDATION_ERROR",
+            `Cannot modify binary file via apply_patch: ${op.path}`,
+          );
+        }
+        const beforeRaw = beforeBuf.toString("utf8");
         const eol = detectLineEnding(beforeRaw);
         let working = beforeRaw.replace(/\r\n/g, "\n");
 
         for (const hunk of op.hunks) {
+          if (hunk.newText.includes("\0")) {
+            throw new HarnessError(
+              "VALIDATION_ERROR",
+              `Cannot inject null bytes via apply_patch: ${op.path}`,
+            );
+          }
           const oldLf = hunk.oldText.replace(/\r\n/g, "\n");
           const newLf = hunk.newText.replace(/\r\n/g, "\n");
           const occurrences = working.split(oldLf).length - 1;
@@ -137,26 +173,48 @@ export const applyPatchTool: ToolDefinition<z.infer<typeof ApplyPatchInputSchema
       }
     }
 
-    // Stage 2: Apply writes with rollback on unexpected I/O failure.
+    // Stage 2: Apply writes with structured rollback on unexpected I/O failure.
     const written: typeof staged = [];
     try {
       for (const item of staged) {
+        if (ctx.signal.aborted) {
+          throw new HarnessError("CANCELLED", "apply_patch aborted before completing all writes");
+        }
         atomicWriteFile(item.canonicalPath, item.afterFinal);
         written.push(item);
       }
     } catch (err) {
+      const rolledBack: string[] = [];
+      const rollbackFailed: Array<{ path: string; error: string }> = [];
       for (const item of written.reverse()) {
         try {
           if (item.existed) {
             atomicWriteFile(item.canonicalPath, item.beforeRaw);
-          } else {
+          } else if (existsSync(item.canonicalPath)) {
             unlinkSync(item.canonicalPath);
           }
-        } catch {
-          // Best-effort rollback.
+          rolledBack.push(item.relPath);
+        } catch (rbErr) {
+          rollbackFailed.push({
+            path: item.relPath,
+            error: rbErr instanceof Error ? rbErr.message : String(rbErr),
+          });
         }
       }
-      throw err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      throw new HarnessError(
+        err instanceof HarnessError ? err.code : "INTERNAL_ERROR",
+        `apply_patch failed (${errMsg}). Rollback summary: restored [${rolledBack.join(", ") || "none"}], rollback failures [${rollbackFailed.map((f) => `${f.path}: ${f.error}`).join("; ") || "none"}].`,
+        {
+          cause: err,
+          details: {
+            rolledBackFiles: rolledBack,
+            rollbackFailures: rollbackFailed,
+            attemptedCount: staged.length,
+            writtenCount: written.length,
+          },
+        },
+      );
     }
 
     let totalAdded = 0;

@@ -251,10 +251,7 @@ export function loadLayeredConfig(
       ...srv,
       // Project config NEVER grants trust on its own; only preserve existing user trust if command/url match.
       trusted:
-        existing &&
-        existing.trusted &&
-        existing.command === srv.command &&
-        existing.url === srv.url
+        existing && existing.trusted && existing.command === srv.command && existing.url === srv.url
           ? true
           : false,
       allowInsecureHttp: existing ? existing.allowInsecureHttp : false,

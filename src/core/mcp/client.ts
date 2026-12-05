@@ -32,11 +32,7 @@ import { validateEndpointUrl } from "../providers/sse.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ToolDefinition } from "../tools/types.ts";
 import { sanitizeMcpText, validateJsonSchema } from "./json-schema.ts";
-import {
-  HarnessMcpOAuthProvider,
-  McpOAuthStore,
-  startMcpOAuthCallbackListener,
-} from "./oauth.ts";
+import { HarnessMcpOAuthProvider, McpOAuthStore, startMcpOAuthCallbackListener } from "./oauth.ts";
 
 export type McpServerConfig = Partial<McpServerEntryConfig> & {
   command?: string;
@@ -107,7 +103,9 @@ function normalizeMcpConfig(raw: McpServerConfig): McpServerEntryConfig {
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new HarnessError("TIMEOUT", `${label} timed out after ${timeoutMs}ms`, { retryable: true }));
+      reject(
+        new HarnessError("TIMEOUT", `${label} timed out after ${timeoutMs}ms`, { retryable: true }),
+      );
     }, timeoutMs);
     promise.then(
       (val) => {
@@ -212,9 +210,10 @@ export class McpManager {
     return promise;
   }
 
-  private buildRemoteHeaders(
-    cfg: McpServerEntryConfig,
-  ): { headers: Record<string, string>; secrets: string[] } {
+  private buildRemoteHeaders(cfg: McpServerEntryConfig): {
+    headers: Record<string, string>;
+    secrets: string[];
+  } {
     const headers: Record<string, string> = { ...cfg.headers };
     const secrets: string[] = [];
     for (const [k, v] of Object.entries(headers)) {
@@ -306,7 +305,10 @@ export class McpManager {
       let candidate = `mcp_${name}_${mcpTool.name}`.replace(/[^A-Za-z0-9_-]/g, "_");
       if (seenInServer.has(candidate) || registry.get(candidate)) {
         let suffix = 2;
-        while (seenInServer.has(`${candidate}_${suffix}`) || registry.get(`${candidate}_${suffix}`)) {
+        while (
+          seenInServer.has(`${candidate}_${suffix}`) ||
+          registry.get(`${candidate}_${suffix}`)
+        ) {
           suffix += 1;
         }
         candidate = `${candidate}_${suffix}`;
@@ -343,10 +345,7 @@ export class McpManager {
           return { ok: true, data: raw as Record<string, unknown> };
         },
         describeTarget(input) {
-          const preview = redactSecrets(
-            sanitizeMcpText(JSON.stringify(input), 120),
-            secrets,
-          );
+          const preview = redactSecrets(sanitizeMcpText(JSON.stringify(input), 120), secrets);
           return `${mcpTool.name} ${preview}`;
         },
         describeReason() {
@@ -357,11 +356,9 @@ export class McpManager {
             throw new HarnessError("NETWORK_ERROR", `MCP server "${name}" disconnected`);
           }
           const callRes = await withTimeout(
-            client.callTool(
-              { name: mcpTool.name, arguments: input },
-              undefined,
-              { signal: ctx.signal },
-            ),
+            client.callTool({ name: mcpTool.name, arguments: input }, undefined, {
+              signal: ctx.signal,
+            }),
             cfg.timeoutMs,
             `MCP call ${name}.${mcpTool.name}`,
           );
@@ -376,7 +373,11 @@ export class McpManager {
                 formattedBlocks.push(
                   `[image mime=${String(b.mimeType ?? "unknown")} bytes=${typeof b.data === "string" ? b.data.length : 0}]`,
                 );
-              } else if (b.type === "resource" && typeof b.resource === "object" && b.resource !== null) {
+              } else if (
+                b.type === "resource" &&
+                typeof b.resource === "object" &&
+                b.resource !== null
+              ) {
                 const r = b.resource as Record<string, unknown>;
                 formattedBlocks.push(
                   `[resource uri=${String(r.uri ?? "")}] ${typeof r.text === "string" ? r.text : ""}`,
@@ -394,10 +395,10 @@ export class McpManager {
             );
           }
 
-          const rawText = redactSecrets(
-            sanitizeMcpText(formattedBlocks.join("\n"), 500_000),
-            [...ctx.knownSecrets, ...secrets],
-          );
+          const rawText = redactSecrets(sanitizeMcpText(formattedBlocks.join("\n"), 500_000), [
+            ...ctx.knownSecrets,
+            ...secrets,
+          ]);
 
           let artifactId: string | undefined;
           let boundedText = rawText;
@@ -724,7 +725,10 @@ export class McpManager {
       throw new HarnessError("NOT_FOUND", `MCP server "${name}" is not connected`);
     }
     if (!conn.capabilities?.resources) {
-      throw new HarnessError("UNSUPPORTED_CAPABILITY", `MCP server "${name}" does not support resources`);
+      throw new HarnessError(
+        "UNSUPPORTED_CAPABILITY",
+        `MCP server "${name}" does not support resources`,
+      );
     }
     const res = await withTimeout(
       conn.client.readResource({ uri }),
@@ -764,13 +768,20 @@ export class McpManager {
     return prompts;
   }
 
-  async getPrompt(name: string, promptName: string, args?: Record<string, string>): Promise<string> {
+  async getPrompt(
+    name: string,
+    promptName: string,
+    args?: Record<string, string>,
+  ): Promise<string> {
     const conn = this.connected.get(name);
     if (!conn) {
       throw new HarnessError("NOT_FOUND", `MCP server "${name}" is not connected`);
     }
     if (!conn.capabilities?.prompts) {
-      throw new HarnessError("UNSUPPORTED_CAPABILITY", `MCP server "${name}" does not support prompts`);
+      throw new HarnessError(
+        "UNSUPPORTED_CAPABILITY",
+        `MCP server "${name}" does not support prompts`,
+      );
     }
     const res = await withTimeout(
       conn.client.getPrompt({ name: promptName, arguments: args }),

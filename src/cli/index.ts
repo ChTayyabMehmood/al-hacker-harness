@@ -141,6 +141,54 @@ sessionsCmd
     }
   });
 
+sessionsCmd
+  .command("undo")
+  .description("Revert the latest or specified turn file checkpoint in a session")
+  .argument("<sessionId>", "Session ID")
+  .option("--checkpoint <id>", "Specific checkpoint ID to revert")
+  .option("--force", "Overwrite files modified externally since the checkpoint")
+  .option("--json", "Emit JSON")
+  .action((sessionId: string, opts: { checkpoint?: string; force?: boolean; json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const res = rt.undoTurn(sessionId, { checkpointId: opts.checkpoint, force: opts.force });
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(res)}\n`);
+      } else {
+        process.stdout.write(
+          `Reverted ${res.checkpointId}: restored [${res.restoredFiles.join(", ") || "none"}], deleted [${res.deletedFiles.join(", ") || "none"}]\n`,
+        );
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+sessionsCmd
+  .command("fork")
+  .description("Fork a session history into a new independent branch session")
+  .argument("<sessionId>", "Source session ID")
+  .option("--up-to-seq <n>", "Copy messages only up to sequence number N")
+  .option("--title <title>", "Custom title for the forked session")
+  .option("--json", "Emit JSON")
+  .action((sessionId: string, opts: { upToSeq?: string; title?: string; json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const upToSeq = opts.upToSeq !== undefined ? Number(opts.upToSeq) : undefined;
+      const forked = rt.forkSession(sessionId, {
+        upToSeq: Number.isFinite(upToSeq) ? upToSeq : undefined,
+        title: opts.title,
+      });
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(forked)}\n`);
+      } else {
+        process.stdout.write(`Forked ${sessionId} -> ${forked.id} (${forked.title})\n`);
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
 const skillsCmd = program.command("skills").description("Inspect runtime skills");
 skillsCmd
   .command("list")

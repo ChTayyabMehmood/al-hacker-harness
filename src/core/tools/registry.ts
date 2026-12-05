@@ -83,11 +83,21 @@ export class ToolRegistry {
   }
 }
 
+export interface ToolExecutorHooks {
+  onBeforeMutate?: (
+    sessionId: string,
+    runId: string,
+    workspaceRoot: string,
+    canonicalPaths: readonly string[],
+  ) => void;
+}
+
 export class ToolExecutor {
   constructor(
     private readonly registry: ToolRegistry,
     private readonly permissions: PermissionEngine,
     private readonly events: RuntimeEventDispatcher,
+    private readonly hooks?: ToolExecutorHooks,
   ) {}
 
   async execute(input: DispatchToolInput): Promise<DispatchedToolOutcome> {
@@ -211,6 +221,10 @@ export class ToolExecutor {
       canonicalPath = resolved.canonicalPath;
     }
 
+    const resolvedPerm = tool.resolvePermission?.(validArgs);
+    const effectiveCategory = resolvedPerm?.category ?? tool.category;
+    const effectiveRisk = resolvedPerm?.risk ?? tool.risk;
+
     // Validate multi-path tools (e.g., apply_patch, batch_move) against workspace boundaries & sensitive files.
     const extraPaths = tool.resolvePaths?.(validArgs) ?? [];
     for (const p of extraPaths) {
@@ -222,11 +236,11 @@ export class ToolExecutor {
         mode: input.mode,
         workspaceRoot: input.workspaceRoot,
         toolName: tool.name,
-        category: tool.category,
+        category: effectiveCategory,
         operation: tool.verb,
         target: p,
         canonicalPath: resolvedExtra.canonicalPath,
-        risk: tool.risk,
+        risk: effectiveRisk,
         reason: `${tool.verb} ${p}`,
       });
       if (extraEval.decision === "deny") {
@@ -276,11 +290,11 @@ export class ToolExecutor {
       mode: input.mode,
       workspaceRoot: input.workspaceRoot,
       toolName: tool.name,
-      category: tool.category,
+      category: effectiveCategory,
       operation: tool.verb,
       target: rawTarget,
       canonicalPath,
-      risk: tool.risk,
+      risk: effectiveRisk,
       reason: tool.describeReason ? tool.describeReason(validArgs) : `${tool.verb} ${rawTarget}`,
       canApproveSession: tool.canApproveSession ? tool.canApproveSession(validArgs) : true,
     };
@@ -324,7 +338,7 @@ export class ToolExecutor {
         target: rawTarget,
         cwd: input.workspaceRoot,
         scope: evaluation.scope,
-        risk: tool.risk,
+        risk: effectiveRisk,
         reason: evaluation.reason,
         ruleKey: evaluation.ruleKey,
         canApproveSession: evaluation.canApproveSession,
@@ -344,7 +358,7 @@ export class ToolExecutor {
             target: rawTarget,
             cwd: input.workspaceRoot,
             scope: evaluation.scope,
-            risk: tool.risk,
+            risk: effectiveRisk,
             reason: evaluation.reason,
             canApproveSession: evaluation.canApproveSession,
           },
@@ -372,7 +386,7 @@ export class ToolExecutor {
           target: rawTarget,
           cwd: input.workspaceRoot,
           scope: evaluation.scope,
-          risk: tool.risk,
+          risk: effectiveRisk,
           reason: evaluation.reason,
           canApproveSession: evaluation.canApproveSession,
         },
@@ -561,6 +575,21 @@ export class ToolExecutor {
     input.signal.addEventListener("abort", onParentAbort, { once: true });
 
     try {
+      if (effectiveCategory === "write" || effectiveCategory === "delete") {
+        const candidatePaths: string[] = [];
+        if (canonicalPath) candidatePaths.push(canonicalPath);
+        for (const extra of extraPaths) {
+          candidatePaths.push(resolveCanonicalTarget(extra, input.workspaceRoot).canonicalPath);
+        }
+        if (candidatePaths.length > 0) {
+          this.hooks?.onBeforeMutate?.(
+            input.sessionId,
+            input.runId,
+            input.workspaceRoot,
+            candidatePaths,
+          );
+        }
+      }
       const execResult = await tool.execute(validArgs, {
         sessionId: input.sessionId,
         runId: input.runId,

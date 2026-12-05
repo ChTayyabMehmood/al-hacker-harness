@@ -60,8 +60,7 @@ export class SharedBudgetLedger {
     return {
       ...this.rootBudgets,
       maxSteps: Math.max(1, Math.min(requestedMaxSteps, rem.steps || 1)),
-      maxTotalTokens:
-        rem.tokens !== undefined ? Math.max(100, rem.tokens) : undefined,
+      maxTotalTokens: rem.tokens !== undefined ? Math.max(100, rem.tokens) : undefined,
       maxCostUsd: rem.costUsd !== undefined ? Math.max(0.0001, rem.costUsd) : undefined,
       maxWallTimeMs: Math.max(1000, rem.wallTimeMs),
     };

@@ -215,9 +215,12 @@ export function startMcpOAuthCallbackListener(timeoutMs = 120_000): {
           clearTimeout(timer);
           resolveCode({ code, state });
         }
-        return new Response("Authorization received by ALHACKER HARNESS. You may close this window.", {
-          status: 200,
-        });
+        return new Response(
+          "Authorization received by ALHACKER HARNESS. You may close this window.",
+          {
+            status: 200,
+          },
+        );
       }
       return new Response("Missing code parameter", { status: 400 });
     },

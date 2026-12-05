@@ -63,5 +63,10 @@ export interface ToolDefinition<TInput = unknown> {
   resolvePaths?(input: TInput): string[];
   describeReason?(input: TInput): string;
   canApproveSession?(input: TInput): boolean;
+  resolvePermission?(input: TInput): {
+    category?: ActionCategory;
+    risk?: RiskLevel;
+    readOnly?: boolean;
+  };
   execute(input: TInput, ctx: ToolContext): Promise<ToolExecutionResult>;
 }

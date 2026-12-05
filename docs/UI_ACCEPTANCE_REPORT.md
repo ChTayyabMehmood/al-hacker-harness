@@ -1,0 +1,16 @@
+# UI Acceptance Report (Ink & Ember)
+
+Verification covers OpenTUI + React component rendering (`testRender`), real Linux PTY execution (`tests/e2e/pty-ui.test.tsx`), accessibility flags (`NO_COLOR`, `--no-unicode`, `--reduced-motion`), and responsive layouts.
+
+## Verified Surfaces (`UI01–UI18` & New Provider Overlays)
+| Surface / Check | Coverage | Result | Evidence |
+| --- | --- | --- | --- |
+| Welcome (`UI01`), Status Line, Single-Column Conversation (`UI02`) | Viewport widths `40x15`, `80x24`, `160x50` | Pass | `tests/unit/tui.test.tsx`, `tests/e2e/pty-ui.test.tsx` |
+| Slash Completion Window (`/`), `/doct` Prefix Run, Single-Arrow Scroll | Full 20-command palette & 1-step navigation | Pass | `tests/unit/tui.test.tsx` |
+| Thinking Accordion (`Ctrl+T`), Tool Rows & Inspection (`Ctrl+E`), Approvals (`a`/`s`/`d`/`Esc`) | Live state transitions, Esc denial | Pass | `tests/unit/tui.test.tsx` |
+| Markdown Headings, Bullet Lists, Inline Steel Code, Fenced Code Blocks | Multi-segment rendering without off-token colors | Pass | `tests/e2e/pty-ui.test.tsx` |
+| Scroll Lock (`PageUp`) + Jump-to-Bottom Indicator (`End`) | Sticky scroll toggles cleanly | Pass | `src/tui/app.tsx`, `tests/e2e/pty-ui.test.tsx` |
+| `/connect` Search, Bracketed Paste, Granular Statuses & 1-Token Test (`t`) | Local HTTP + OpenTUI input tests | Pass | `tests/unit/tui.test.tsx`, `tests/unit/provider-ux-switching.test.tsx` |
+| Custom Provider Wizard (`connect_custom`), `/providers`, `/disconnect`, `/models` Search | Field navigation, live filter, recent pinning | Pass | `tests/unit/provider-ux-switching.test.tsx` |
+| Real Linux PTY + Dynamic Resize (`40x15`..`160x50`) + `Ctrl+C` Cleanup | `SIGWINCH`, alternate-screen exit `\x1b[?1049l` | Pass | `tests/e2e/pty-ui.test.tsx` |
+| Accessibility (`NO_COLOR=1`, `--no-unicode`, `--reduced-motion`) | Brand RGB codes suppressed; ASCII `> ` fallback active | Pass | `tests/e2e/pty-ui.test.tsx` |

@@ -1,9 +1,9 @@
 import type React from "react";
-import type { AgentProfileId } from "../../config/schema.ts";
+import type { AgentProfileId, ProviderProtocolConfig } from "../../config/schema.ts";
 import type { ContextInspection } from "../../core/context/assembler.ts";
 import type { SessionRule } from "../../core/permissions/engine.ts";
 import type { ProviderCatalogEntry } from "../../core/providers/registry.ts";
-import type { ModelInfo } from "../../core/providers/types.ts";
+import type { ConnectionVerificationState, ModelInfo } from "../../core/providers/types.ts";
 import type { SkillEntry } from "../../core/skills/engine.ts";
 import type { ToolDefinition } from "../../core/tools/types.ts";
 import type { MemoryRow, SessionRecord } from "../../infrastructure/database/sqlite.ts";
@@ -11,20 +11,63 @@ import { SLASH_COMMANDS } from "../input/commands.ts";
 import type { TuiState } from "../state/projection.ts";
 import type { GlyphSet } from "../theme/glyphs.ts";
 import type { SemanticTheme } from "../theme/tokens.ts";
+import {
+  buildConnectItems,
+  filterModels,
+  formatModelCapabilities,
+  windowSlice,
+} from "./provider-utils.ts";
+
+export interface CustomProviderDraft {
+  id: string;
+  displayName: string;
+  baseUrl: string;
+  protocol: ProviderProtocolConfig;
+  authType: "api-key" | "keyless";
+  apiKey: string;
+  modelsCsv: string;
+}
 
 export type OverlayKind =
   | { kind: "none" }
-  | { kind: "connect_provider"; selectedIdx: number }
+  | { kind: "connect_provider"; query?: string; selectedIdx: number }
   | {
       kind: "connect_credentials";
       providerId: string;
       apiKeyInput: string;
       statusMessage?: string;
+      verificationStatus?: ConnectionVerificationState;
       testing: boolean;
       models: ModelInfo[];
       selectedModelIdx: number;
     }
-  | { kind: "models"; models: ModelInfo[]; selectedIdx: number }
+  | {
+      kind: "connect_custom";
+      draft: CustomProviderDraft;
+      activeField: number;
+      statusMessage?: string;
+      testing: boolean;
+    }
+  | {
+      kind: "providers";
+      query: string;
+      selectedIdx: number;
+      statuses: Record<string, { configured: boolean; label: string; state?: string }>;
+      message?: string;
+    }
+  | {
+      kind: "disconnect_provider";
+      selectedIdx: number;
+      items: Array<{ id: string; displayName: string; source: string; isCustom: boolean }>;
+      message?: string;
+    }
+  | {
+      kind: "models";
+      models: ModelInfo[];
+      query?: string;
+      recentKeys?: string[];
+      selectedIdx: number;
+    }
   | { kind: "agents"; selectedIdx: number }
   | {
       kind: "sessions";
@@ -53,6 +96,7 @@ export interface OverlayHostProps {
   overlay: OverlayKind;
   state: TuiState;
   providerCatalog: ProviderCatalogEntry[];
+  configuredProviders?: Record<string, { configured: boolean; source: string }>;
   theme: SemanticTheme;
   glyphs: GlyphSet;
   width: number;
@@ -64,6 +108,7 @@ export function OverlayHost({
   overlay,
   state,
   providerCatalog,
+  configuredProviders,
   theme,
   glyphs,
   width,
@@ -71,7 +116,7 @@ export function OverlayHost({
   onApiKeySubmit,
 }: OverlayHostProps): React.ReactNode {
   if (overlay.kind === "none") return null;
-  const overlayWidth = width < 72 ? width : 70;
+  const overlayWidth = width < 76 ? width : 74;
 
   return (
     <box
@@ -86,118 +131,336 @@ export function OverlayHost({
         marginBottom: 1,
       }}
     >
-      {overlay.kind === "connect_provider" && (
-        <box style={{ flexDirection: "column" }}>
-          <text style={{ fg: theme.text.secondary }}>/connect › provider</text>
-          <text style={{ fg: theme.text.primary, marginTop: 1 }}>Connect a model provider</text>
-          {providerCatalog.map((p, idx) => {
-            const focused = idx === overlay.selectedIdx;
-            return (
-              <text key={p.id}>
-                <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
-                  {focused ? `${glyphs.prompt} ` : "  "}
-                </span>
-                <span style={{ fg: p.supported ? theme.text.primary : theme.text.muted }}>
-                  {p.displayName.padEnd(18)}
-                </span>
-                <span style={{ fg: p.supported ? theme.status.success : theme.text.muted }}>
-                  {p.supported ? "available" : (p.reason ?? "unavailable")}
-                </span>
+      {overlay.kind === "connect_provider" &&
+        (() => {
+          const items = buildConnectItems(providerCatalog, overlay.query ?? "");
+          const safeIdx = Math.min(Math.max(0, overlay.selectedIdx), Math.max(0, items.length - 1));
+          const sliced = windowSlice(items, safeIdx, 9);
+          return (
+            <box style={{ flexDirection: "column" }}>
+              <text style={{ fg: theme.text.secondary }}>/connect › provider</text>
+              <text style={{ fg: theme.brand.accent }}>
+                {`${glyphs.prompt} ${overlay.query ?? ""}${glyphs.cursor}`}
               </text>
-            );
-          })}
-          <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            ↑↓ select · Enter continue · Esc close
-          </text>
-        </box>
-      )}
-
-      {overlay.kind === "connect_credentials" && (
-        <box style={{ flexDirection: "column" }}>
-          <text
-            style={{ fg: theme.text.secondary }}
-          >{`/connect › ${overlay.providerId} › credentials`}</text>
-          <text style={{ fg: theme.text.primary, marginTop: 1 }}>
-            Paste or type your API key (or press Enter if env var is set):
-          </text>
-          <box style={{ flexDirection: "row", width: "100%", height: 1 }}>
-            <text style={{ fg: theme.brand.accent }}>{`${glyphs.prompt} `}</text>
-            <input
-              value={overlay.apiKeyInput}
-              focused={!overlay.testing && overlay.models.length === 0}
-              placeholder="sk-..."
-              onInput={(v) => onApiKeyInput?.(v)}
-              onSubmit={(v) => onApiKeySubmit?.(v)}
-              style={{
-                flexGrow: 1,
-                backgroundColor: theme.bg.surface,
-                textColor: theme.text.primary,
-              }}
-            />
-          </box>
-          <text style={{ fg: theme.text.secondary }}>
-            Note: local-first execution sends relevant prompt/tool context to the online provider
-            API.
-          </text>
-          {overlay.testing && <text style={{ fg: theme.status.warning }}>Testing connection…</text>}
-          {overlay.statusMessage && (
-            <text
-              style={{ fg: overlay.models.length > 0 ? theme.status.success : theme.status.error }}
-            >
-              {overlay.statusMessage}
-            </text>
-          )}
-          {overlay.models.length > 0 && (
-            <box style={{ flexDirection: "column", marginTop: 1 }}>
-              <text style={{ fg: theme.text.primary }}>Select default model:</text>
-              {overlay.models.map((m, i) => (
-                <text key={m.id}>
-                  <span
-                    style={{
-                      fg: i === overlay.selectedModelIdx ? theme.brand.accent : theme.text.muted,
-                    }}
-                  >
-                    {i === overlay.selectedModelIdx ? `${glyphs.prompt} ` : "  "}
-                  </span>
-                  <span style={{ fg: theme.text.primary }}>{m.id}</span>
-                </text>
-              ))}
+              {sliced.items.map((p, i) => {
+                const absIdx = sliced.start + i;
+                const focused = absIdx === safeIdx;
+                const cred = configuredProviders?.[p.id];
+                const badge =
+                  p.kind === "custom_wizard"
+                    ? "wizard"
+                    : !p.supported
+                      ? (p.reason ?? "unavailable")
+                      : cred?.configured
+                        ? `connected (${cred.source})`
+                        : p.isLocal
+                          ? "local (keyless)"
+                          : `${p.category}`;
+                return (
+                  <text key={p.id}>
+                    <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                      {focused ? `${glyphs.prompt} ` : "  "}
+                    </span>
+                    <span style={{ fg: p.supported ? theme.text.primary : theme.text.muted }}>
+                      {p.displayName.slice(0, 28).padEnd(28)}
+                    </span>
+                    <span
+                      style={{
+                        fg: cred?.configured
+                          ? theme.status.success
+                          : p.supported
+                            ? theme.text.secondary
+                            : theme.text.muted,
+                      }}
+                    >
+                      {badge}
+                    </span>
+                  </text>
+                );
+              })}
+              <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
+                Type to filter · ↑↓ select · Enter continue · Esc close
+              </text>
             </box>
+          );
+        })()}
+
+      {overlay.kind === "connect_credentials" &&
+        (() => {
+          const entry = providerCatalog.find((p) => p.id === overlay.providerId);
+          const slicedModels = windowSlice(overlay.models, overlay.selectedModelIdx, 7);
+          const statusColor =
+            overlay.verificationStatus === "discovery_verified" ||
+            overlay.verificationStatus === "inference_verified"
+              ? theme.status.success
+              : overlay.verificationStatus === "configured_unverified" ||
+                  overlay.verificationStatus === "rate_limited"
+                ? theme.status.warning
+                : overlay.models.length > 0
+                  ? theme.status.success
+                  : theme.status.error;
+          return (
+            <box style={{ flexDirection: "column" }}>
+              <text style={{ fg: theme.text.secondary }}>
+                {`/connect › ${overlay.providerId} › credentials (${entry?.protocol ?? "openai-compatible"})`}
+              </text>
+              {entry?.baseUrl && (
+                <text style={{ fg: theme.text.muted }}>{`Endpoint: ${entry.baseUrl}`}</text>
+              )}
+              <text style={{ fg: theme.text.primary, marginTop: 1 }}>
+                {entry?.isLocal
+                  ? "Local server (optional API key — press Enter to test connection):"
+                  : `Paste or type API key (or Enter if ${entry?.envVars?.join(" / ") ?? "env var"} is set):`}
+              </text>
+              <box style={{ flexDirection: "row", width: "100%", height: 1 }}>
+                <text style={{ fg: theme.brand.accent }}>{`${glyphs.prompt} `}</text>
+                <input
+                  value={overlay.apiKeyInput}
+                  focused={!overlay.testing && overlay.models.length === 0}
+                  placeholder={entry?.isLocal ? "(optional for local server)" : "sk-..."}
+                  onInput={(v) => onApiKeyInput?.(v)}
+                  onSubmit={(v) => onApiKeySubmit?.(v)}
+                  style={{
+                    flexGrow: 1,
+                    backgroundColor: theme.bg.surface,
+                    textColor: theme.text.primary,
+                  }}
+                />
+              </box>
+              {overlay.testing && (
+                <text style={{ fg: theme.status.warning }}>Testing connection…</text>
+              )}
+              {overlay.statusMessage && (
+                <text style={{ fg: statusColor }}>{overlay.statusMessage}</text>
+              )}
+              {overlay.models.length > 0 && (
+                <box style={{ flexDirection: "column", marginTop: 1 }}>
+                  <text style={{ fg: theme.text.primary }}>
+                    {`Select default model (${overlay.models.length} total):`}
+                  </text>
+                  {slicedModels.items.map((m, i) => {
+                    const absIdx = slicedModels.start + i;
+                    const focused = absIdx === overlay.selectedModelIdx;
+                    return (
+                      <text key={m.id}>
+                        <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                          {focused ? `${glyphs.prompt} ` : "  "}
+                        </span>
+                        <span style={{ fg: theme.text.primary }}>
+                          {m.id.slice(0, 34).padEnd(34)}
+                        </span>
+                        <span style={{ fg: theme.text.secondary }}>
+                          {formatModelCapabilities(m)}
+                        </span>
+                      </text>
+                    );
+                  })}
+                </box>
+              )}
+              <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
+                {overlay.models.length > 0
+                  ? "↑↓ select model · Enter activate · t test 1-token prompt · Esc back"
+                  : "Enter verify & discover models · Esc back"}
+              </text>
+            </box>
+          );
+        })()}
+
+      {overlay.kind === "connect_custom" &&
+        (() => {
+          const fields: Array<{ label: string; value: string; hint: string }> = [
+            { label: "Provider ID", value: overlay.draft.id, hint: "slug e.g. my-vllm" },
+            { label: "Display Name", value: overlay.draft.displayName, hint: "e.g. Lab vLLM" },
+            {
+              label: "Base URL",
+              value: overlay.draft.baseUrl,
+              hint: "https://... or http://127.0.0.1:8000/v1",
+            },
+            { label: "Protocol", value: overlay.draft.protocol, hint: "←/→ cycle protocol" },
+            { label: "Auth Type", value: overlay.draft.authType, hint: "←/→ api-key | keyless" },
+            {
+              label: "API Key",
+              value: overlay.draft.apiKey ? "••••••••" : "",
+              hint: "optional if keyless",
+            },
+            {
+              label: "Model IDs",
+              value: overlay.draft.modelsCsv,
+              hint: "comma-separated (optional)",
+            },
+          ];
+          return (
+            <box style={{ flexDirection: "column" }}>
+              <text style={{ fg: theme.text.secondary }}>/connect › custom provider wizard</text>
+              {fields.map((f, idx) => {
+                const active = idx === overlay.activeField;
+                return (
+                  <text key={f.label}>
+                    <span style={{ fg: active ? theme.brand.accent : theme.text.muted }}>
+                      {active ? `${glyphs.prompt} ` : "  "}
+                    </span>
+                    <span style={{ fg: theme.text.primary }}>{f.label.padEnd(14)}</span>
+                    <span style={{ fg: active ? theme.brand.accent : theme.text.code }}>
+                      {(f.value || f.hint) +
+                        (active && idx !== 3 && idx !== 4 ? glyphs.cursor : "")}
+                    </span>
+                  </text>
+                );
+              })}
+              {overlay.testing && (
+                <text style={{ fg: theme.status.warning }}>
+                  Validating & saving custom provider…
+                </text>
+              )}
+              {overlay.statusMessage && (
+                <text style={{ fg: theme.status.error }}>{overlay.statusMessage}</text>
+              )}
+              <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
+                Tab/↑↓ field · ←/→ cycle mode · Enter save & verify · Esc cancel
+              </text>
+            </box>
+          );
+        })()}
+
+      {overlay.kind === "providers" &&
+        (() => {
+          const q = overlay.query.trim().toLowerCase();
+          const filtered = q
+            ? providerCatalog.filter(
+                (p) =>
+                  p.id.toLowerCase().includes(q) ||
+                  p.displayName.toLowerCase().includes(q) ||
+                  (p.category ?? "").toLowerCase().includes(q),
+              )
+            : providerCatalog;
+          const safeIdx = Math.min(
+            Math.max(0, overlay.selectedIdx),
+            Math.max(0, filtered.length - 1),
+          );
+          const sliced = windowSlice(filtered, safeIdx, 9);
+          return (
+            <box style={{ flexDirection: "column" }}>
+              <text style={{ fg: theme.text.secondary }}>/providers</text>
+              <text style={{ fg: theme.brand.accent }}>
+                {`${glyphs.prompt} ${overlay.query}${glyphs.cursor}`}
+              </text>
+              {sliced.items.map((p, i) => {
+                const absIdx = sliced.start + i;
+                const focused = absIdx === safeIdx;
+                const st = overlay.statuses[p.id];
+                const stateLabel = !p.supported
+                  ? (p.reason ?? "unavailable")
+                  : (st?.state ?? st?.label ?? (p.isLocal ? "local (keyless)" : "not set"));
+                return (
+                  <text key={p.id}>
+                    <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                      {focused ? `${glyphs.prompt} ` : "  "}
+                    </span>
+                    <span style={{ fg: p.supported ? theme.text.primary : theme.text.muted }}>
+                      {p.displayName.slice(0, 24).padEnd(24)}
+                    </span>
+                    <span
+                      style={{
+                        fg: st?.configured ? theme.status.success : theme.text.secondary,
+                      }}
+                    >
+                      {`${(p.protocol ?? "openai-compat").slice(0, 14).padEnd(15)} ${stateLabel}`}
+                    </span>
+                  </text>
+                );
+              })}
+              {overlay.message && (
+                <text style={{ fg: theme.brand.accent, marginTop: 1 }}>{overlay.message}</text>
+              )}
+              <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
+                ↑↓ select · Enter configure · v verify · d disconnect · Esc close
+              </text>
+            </box>
+          );
+        })()}
+
+      {overlay.kind === "disconnect_provider" && (
+        <box style={{ flexDirection: "column" }}>
+          <text style={{ fg: theme.text.secondary }}>/disconnect</text>
+          {overlay.items.length === 0 ? (
+            <text style={{ fg: theme.text.secondary }}>
+              No stored API keys or custom provider configs found in local credentials store.
+            </text>
+          ) : (
+            overlay.items.map((item, idx) => {
+              const focused = idx === overlay.selectedIdx;
+              return (
+                <text key={item.id}>
+                  <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                    {focused ? `${glyphs.prompt} ` : "  "}
+                  </span>
+                  <span style={{ fg: theme.text.primary }}>{item.displayName.padEnd(24)}</span>
+                  <span style={{ fg: theme.text.secondary }}>
+                    {`${item.source}${item.isCustom ? " · custom" : ""}`}
+                  </span>
+                </text>
+              );
+            })
           )}
+          {overlay.message && <text style={{ fg: theme.status.warning }}>{overlay.message}</text>}
           <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            Enter verify/save · Esc back
+            ↑↓ select · Enter remove credentials/custom entry · Esc close
           </text>
         </box>
       )}
 
-      {overlay.kind === "models" && (
-        <box style={{ flexDirection: "column" }}>
-          <text style={{ fg: theme.text.secondary }}>/models</text>
-          <text style={{ fg: theme.text.primary, marginTop: 1 }}>Select model</text>
-          {overlay.models.length === 0 ? (
-            <text style={{ fg: theme.text.secondary }}>No models discovered.</text>
-          ) : (
-            overlay.models.map((m, idx) => (
-              <text key={m.id}>
-                <span
-                  style={{
-                    fg: idx === overlay.selectedIdx ? theme.brand.accent : theme.text.muted,
-                  }}
-                >
-                  {idx === overlay.selectedIdx ? `${glyphs.prompt} ` : "  "}
-                </span>
-                <span style={{ fg: theme.text.primary }}>{m.id.padEnd(22)}</span>
-                <span style={{ fg: theme.text.secondary }}>
-                  {m.capabilities.reasoning ? "reasoning · tools" : "chat · tools"}
-                </span>
+      {overlay.kind === "models" &&
+        (() => {
+          const filtered = filterModels(
+            overlay.models,
+            overlay.query ?? "",
+            overlay.recentKeys ?? [],
+          );
+          const safeIdx = Math.min(
+            Math.max(0, overlay.selectedIdx),
+            Math.max(0, filtered.length - 1),
+          );
+          const sliced = windowSlice(filtered, safeIdx, 9);
+          const recentSet = new Set(overlay.recentKeys ?? []);
+          return (
+            <box style={{ flexDirection: "column" }}>
+              <text style={{ fg: theme.text.secondary }}>
+                {`/models (${filtered.length}/${overlay.models.length})`}
               </text>
-            ))
-          )}
-          <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            ↑↓ select · Enter apply · Esc close
-          </text>
-        </box>
-      )}
+              <text style={{ fg: theme.brand.accent }}>
+                {`${glyphs.prompt} ${overlay.query ?? ""}${glyphs.cursor}`}
+              </text>
+              {filtered.length === 0 ? (
+                <text style={{ fg: theme.status.warning }}>
+                  {overlay.query?.trim()
+                    ? `No match. Press Enter to use manual model ID "${overlay.query.trim()}" on ${state.providerId}.`
+                    : "No models discovered."}
+                </text>
+              ) : (
+                sliced.items.map((m, i) => {
+                  const absIdx = sliced.start + i;
+                  const focused = absIdx === safeIdx;
+                  const recentTag = recentSet.has(`${m.providerId}/${m.id}`) ? "★ " : "";
+                  return (
+                    <text key={`${m.providerId}/${m.id}`}>
+                      <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
+                        {focused ? `${glyphs.prompt} ` : "  "}
+                      </span>
+                      <span style={{ fg: theme.text.code }}>{`${m.providerId}/`.padEnd(13)}</span>
+                      <span style={{ fg: theme.text.primary }}>
+                        {`${recentTag}${m.id}`.slice(0, 26).padEnd(26)}
+                      </span>
+                      <span style={{ fg: theme.text.secondary }}>{formatModelCapabilities(m)}</span>
+                    </text>
+                  );
+                })
+              )}
+              <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
+                Type to search · ↑↓ select · Enter apply (or use typed ID) · Esc close
+              </text>
+            </box>
+          );
+        })()}
 
       {overlay.kind === "agents" && (
         <box style={{ flexDirection: "column" }}>
@@ -350,12 +613,15 @@ export function OverlayHost({
           </text>
           <text
             style={{ fg: theme.text.primary }}
-          >{`input      ${state.usage.inputTokens} tokens (cumulative)`}</text>
+          >{`input      ${state.usage.inputTokens} tokens (${state.usage.uncachedInputTokens ?? Math.max(0, state.usage.inputTokens - state.usage.cachedInputTokens)} uncached)`}</text>
           <text
             style={{ fg: theme.text.primary }}
           >{`output     ${state.usage.outputTokens} tokens (cumulative)`}</text>
           <text style={{ fg: theme.text.primary }}>
             {`cached     ${state.usage.cachedInputTokens} / ${state.usage.inputTokens} cumulative input`}
+          </text>
+          <text style={{ fg: theme.text.primary }}>
+            {`requests   ${state.usage.apiRequestsTotal ?? 0} total · ${state.usage.apiRequestsFailed ?? 0} failed${state.usage.elapsedMs ? ` · ${Math.round(state.usage.elapsedMs / 1000)}s` : ""}`}
           </text>
           <text style={{ fg: theme.text.primary }}>{`compacted  ${state.compactions} times`}</text>
           <text style={{ fg: theme.text.primary }}>
@@ -536,8 +802,8 @@ export function OverlayHost({
             Ctrl+T thinking · Ctrl+E tool detail · Ctrl+D diff · Ctrl+R sessions
           </text>
           <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            Commands: /connect /models /agents /plan /build /new /sessions /skills /tools /mcp
-            /context /compact /memory /permissions /stats /doctor /help /exit
+            Commands: /connect /providers /disconnect /models /agents /plan /build /new /sessions
+            /skills /tools /mcp /context /compact /memory /permissions /stats /doctor /help /exit
           </text>
         </box>
       )}

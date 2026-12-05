@@ -7,6 +7,7 @@ import type {
 } from "../state/projection.ts";
 import type { GlyphSet } from "../theme/glyphs.ts";
 import type { SemanticTheme } from "../theme/tokens.ts";
+import { MarkdownText } from "./MarkdownText.tsx";
 
 export interface ConversationViewProps {
   entries: ConversationEntry[];
@@ -229,9 +230,11 @@ function AssistantTurnBlock({
       )}
 
       {turn.text.length > 0 && (
-        <text style={{ fg: theme.text.primary, marginTop: 1 }}>
-          {`${turn.text}${isRunning ? glyphs.cursor : ""}`}
-        </text>
+        <MarkdownText
+          text={turn.text}
+          cursorSuffix={isRunning ? glyphs.cursor : ""}
+          theme={theme}
+        />
       )}
 
       {turn.outcomeKind === "completed" && turn.changedFiles.length > 0 && (

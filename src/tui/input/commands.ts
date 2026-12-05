@@ -3,6 +3,8 @@ import { join, relative } from "node:path";
 
 export type CanonicalSlashCommand =
   | "/connect"
+  | "/providers"
+  | "/disconnect"
   | "/models"
   | "/agents"
   | "/plan"
@@ -33,13 +35,25 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
   {
     command: "/connect",
     aliases: [],
-    description: "Configure or reconnect a supported provider",
+    description: "Configure, test, or add a custom model provider",
+    available: true,
+  },
+  {
+    command: "/providers",
+    aliases: ["/provider"],
+    description: "Inspect registered providers and verification status",
+    available: true,
+  },
+  {
+    command: "/disconnect",
+    aliases: [],
+    description: "Remove saved credentials or custom provider config",
     available: true,
   },
   {
     command: "/models",
     aliases: ["/model"],
-    description: "List and select available models",
+    description: "Search and switch active models",
     available: true,
   },
   {

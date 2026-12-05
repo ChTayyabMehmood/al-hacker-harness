@@ -368,7 +368,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
       await setup.renderOnce();
     });
 
-    // 1. Typing '/' shows /connect highlighted on row 0 plus 1-8 of 18 indicator.
+    // 1. Typing '/' shows /connect highlighted on row 0 plus 1-8 of 20 indicator.
     await act(async () => {
       setup.mockInput.pressKey("/");
       await new Promise((r) => setTimeout(r, 20));
@@ -378,9 +378,9 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     });
     const slashFrame = setup.captureCharFrame();
     expect(slashFrame).toContain("❯ /connect");
-    expect(slashFrame).toContain("1–8 of 18");
+    expect(slashFrame).toContain("1–8 of 20");
 
-    // 2. Single Down arrow immediately highlights /models.
+    // 2. Single Down arrow immediately highlights /providers.
     await act(async () => {
       setup.mockInput.pressArrow("down");
       await new Promise((r) => setTimeout(r, 20));
@@ -388,7 +388,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     await act(async () => {
       await setup.renderOnce();
     });
-    expect(setup.captureCharFrame()).toContain("❯ /models");
+    expect(setup.captureCharFrame()).toContain("❯ /providers");
 
     // 3. Typing 'doct' (forming '/doct') and pressing Enter opens /doctor directly.
     await act(async () => {

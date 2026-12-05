@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Multi-Provider Expansion, CLI Refinement & Hardening (Milestones 1–7)
+- Added multi-provider protocol adapters (`src/core/providers/`): `OpenAICompatibleProvider`, `OpenAIResponsesProvider`, `AnthropicProvider`, `GeminiProvider`, plus local server adapters (`OllamaProvider` with `/api/tags` + `/api/show`, `LmStudioProvider`, `LlamaCppProvider`, `VllmProvider`) and 20 built-in presets (`PROVIDER_PRESETS`).
+- Extended `HarnessConfigSchema` (`src/config/schema.ts`) and `LocalCredentialStore` (`src/infrastructure/credentials/store.ts`) for custom `providers`, multi-env API keys, custom headers, `recentModels`, and `tools.webSearch`/`tools.weather` config.
+- Upgraded provider/model TUI workflows (`src/tui/overlays/`, `src/tui/app.tsx`): searchable `/connect` with `+ Add Custom OpenAI-Compatible Provider` wizard, `/providers` live check/verify/disconnect, `/disconnect`, searchable `/models` with capability badges & manual model ID fallback, and granular verification states (`discovery_verified`, `inference_verified`, `insufficient_credits`, `auth_failed`, `rate_limited`, `unreachable`).
+- Added cross-provider history sanitization (`src/core/context/sanitize.ts`) stripping foreign reasoning blocks when switching models mid-session, plus API request count / failed count / uncached input / elapsed duration telemetry in `UsageTracker` & `/stats`.
+- Hardened `edit` (`src/core/tools/builtin/edit.ts`) with normalized line matching and line-numbered nearby-context mismatch hints, and completed Personal tools (`process_list`, `process_kill`, `launch_app`, `weather`, `web_search`).
+- Added Ink & Ember `MarkdownText` code-block/heading/list rendering, scroll-position pause/follow indicator (`PageUp` / `End`), and real Linux PTY test coverage (`tests/e2e/pty-ui.test.tsx`) across `40x15`..`160x50`, `NO_COLOR`, `--no-unicode`, and `--reduced-motion`.
+- Documented OpenCode (`b1134be8`, MIT) and OpenClaw (`52248514`, MIT) upstream research in `docs/UPSTREAM_REFERENCES.md` and `THIRD_PARTY_NOTICES.md`, plus `docs/PROVIDERS.md`, `docs/CUSTOM_PROVIDERS.md`, `docs/PROVIDER_COMPATIBILITY.md`, `docs/UI_ACCEPTANCE_REPORT.md`, and `docs/QUALIFICATION_REPORT.md`.
+
 ### Phases 6–8 — Personal Agent, MCP Extensibility, and Scheduler
 - Fixed `/connect` credentials input to use a native OpenTUI `<input>` with bracketed paste (`Ctrl+Shift+V` / terminal paste) and `Ctrl+V` clipboard support.
 - Fixed `/` slash completion list compression (`flexShrink: 0`), added an 8-item scrollable window (`1–8 of 18 · ↑↓ scroll`) with immediate single-arrow navigation, and enabled pressing Enter on a slash prefix (e.g. `/doct` -> `/doctor`) to execute the selected/unique match directly.

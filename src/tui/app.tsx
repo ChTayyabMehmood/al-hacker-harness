@@ -2,7 +2,7 @@ import { createCliRenderer, type KeyEvent } from "@opentui/core";
 import { createRoot, useKeyboard, useTerminalDimensions } from "@opentui/react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentProfileId } from "../config/schema.ts";
+import type { AgentProfileId, ProviderProtocolConfig } from "../config/schema.ts";
 import type { RuntimeEvent } from "../core/events/types.ts";
 import type { HarnessRuntime } from "../core/runtime.ts";
 import { runSubprocess } from "../infrastructure/process/runner.ts";
@@ -16,6 +16,7 @@ import {
   matchSlashCommand,
 } from "./input/commands.ts";
 import { OverlayHost, type OverlayKind } from "./overlays/OverlayHost.tsx";
+import { buildConnectItems, filterModels } from "./overlays/provider-utils.ts";
 import { applyRuntimeEvent, createInitialTuiState, type TuiState } from "./state/projection.ts";
 import { getGlyphs } from "./theme/glyphs.ts";
 import { type ColorMode, resolveSemanticTheme } from "./theme/tokens.ts";
@@ -87,7 +88,11 @@ export function AppShell({
   const [spinnerFrame, setSpinnerFrame] = useState(0);
   const [slashMatchesIdx, setSlashMatchesIdx] = useState(0);
   const [fileMatchesIdx, setFileMatchesIdx] = useState(0);
+  const [stickyBottom, setStickyBottom] = useState(true);
+  const [hasNewOutput, setHasNewOutput] = useState(false);
 
+  const stickyBottomRef = useRef(stickyBottom);
+  stickyBottomRef.current = stickyBottom;
   const stateRef = useRef(tuiState);
   stateRef.current = tuiState;
 
@@ -97,6 +102,12 @@ export function AppShell({
         if (ev.sessionId !== prev.sessionId) return prev;
         return applyRuntimeEvent(prev, ev);
       });
+      if (
+        !stickyBottomRef.current &&
+        (ev.kind === "message.delta" || ev.kind === "tool.completed")
+      ) {
+        setHasNewOutput(true);
+      }
     });
     return unsub;
   }, [runtime]);
@@ -122,16 +133,115 @@ export function AppShell({
     [],
   );
 
+  const buildConfiguredMap = useCallback(() => {
+    const map: Record<string, { configured: boolean; source: string }> = {};
+    for (const item of runtime.listProviderCatalog()) {
+      const cred = runtime.credentials.getStatus(item.id, item.envVars);
+      const isKeylessLocal = item.authMethod === "keyless" || item.isLocal;
+      map[item.id] = {
+        configured: cred.configured || Boolean(isKeylessLocal && item.supported),
+        source: cred.configured ? cred.source : isKeylessLocal ? "local" : "none",
+      };
+    }
+    return map;
+  }, [runtime]);
+
+  const applyModelSelection = useCallback(
+    (
+      providerId: string,
+      modelId: string,
+      modelInfo?: { contextWindowTokens: number | null; capabilities: { toolCalling: boolean } },
+    ) => {
+      const prev = stateRef.current;
+      if (prev.runState !== "IDLE") {
+        pushSystemMessage("Cannot switch models while a run is active.", "warning");
+        return;
+      }
+      const prevProvider = prev.providerId;
+      runtime.saveDefaultProviderConfig(providerId, modelId);
+      const updated = runtime.updateSessionDefaults(prev.sessionId, {
+        providerId,
+        modelId,
+      });
+      const entry = runtime.listProviderCatalog().find((p) => p.id === providerId);
+      const cred = runtime.credentials.getStatus(providerId, entry?.envVars);
+      const configured =
+        providerId === "mock" || entry?.authMethod === "keyless" || cred.configured;
+
+      setTuiState((p) => ({
+        ...p,
+        providerId: updated.providerId,
+        modelId: updated.modelId,
+        providerConfigured: configured,
+        usage: {
+          ...p.usage,
+          contextWindowTokens: modelInfo?.contextWindowTokens ?? null,
+        },
+      }));
+
+      const notes: string[] = [`Active model: ${providerId}/${modelId}.`];
+      if (prevProvider !== providerId) {
+        notes.push("Cross-provider switch: foreign reasoning blocks will be stripped cleanly.");
+      }
+      if (modelInfo && !modelInfo.capabilities.toolCalling) {
+        notes.push("Warning: model does not advertise native tool calling.");
+      }
+      pushSystemMessage(
+        notes.join(" "),
+        modelInfo && !modelInfo.capabilities.toolCalling ? "warning" : "info",
+      );
+    },
+    [pushSystemMessage, runtime],
+  );
+
   const openOverlayForCommand = useCallback(
     async (cmd: string) => {
       const s = stateRef.current;
       switch (cmd) {
         case "/connect":
-          setOverlay({ kind: "connect_provider", selectedIdx: 0 });
+          setOverlay({ kind: "connect_provider", query: "", selectedIdx: 0 });
           return;
+        case "/providers": {
+          const statuses: Record<string, { configured: boolean; label: string; state?: string }> =
+            {};
+          for (const entry of runtime.listProviderCatalog()) {
+            const cred = runtime.credentials.getStatus(entry.id, entry.envVars);
+            statuses[entry.id] = {
+              configured: cred.configured || entry.authMethod === "keyless",
+              label: cred.configured ? `key (${cred.source})` : entry.isLocal ? "local" : "not set",
+            };
+          }
+          setOverlay({ kind: "providers", query: "", selectedIdx: 0, statuses });
+          return;
+        }
+        case "/disconnect": {
+          const items: Array<{
+            id: string;
+            displayName: string;
+            source: string;
+            isCustom: boolean;
+          }> = [];
+          for (const entry of runtime.listProviderCatalog()) {
+            const cred = runtime.credentials.getStatus(entry.id, entry.envVars);
+            const isCustom = entry.id in runtime.config.providers;
+            if (cred.source === "file" || isCustom) {
+              items.push({
+                id: entry.id,
+                displayName: entry.displayName,
+                source: cred.source === "file" ? "credentials.json" : "config",
+                isCustom,
+              });
+            }
+          }
+          setOverlay({ kind: "disconnect_provider", selectedIdx: 0, items });
+          return;
+        }
         case "/models": {
           const models = await runtime.listModels();
-          setOverlay({ kind: "models", models, selectedIdx: 0 });
+          const recentKeys = runtime.config.provider.recentModels.map(
+            (r) => `${r.providerId}/${r.modelId}`,
+          );
+          setOverlay({ kind: "models", models, query: "", recentKeys, selectedIdx: 0 });
           return;
         }
         case "/agents":
@@ -286,7 +396,13 @@ export function AppShell({
       }
       setOverlay((curr) =>
         curr.kind === "connect_credentials"
-          ? { ...curr, apiKeyInput: cleaned, testing: true, statusMessage: undefined }
+          ? {
+              ...curr,
+              apiKeyInput: cleaned,
+              testing: true,
+              statusMessage: undefined,
+              verificationStatus: undefined,
+            }
           : curr,
       );
       const prov = runtime.providers.get(providerId);
@@ -296,6 +412,7 @@ export function AppShell({
             ? {
                 ...curr,
                 testing: false,
+                verificationStatus: res.status,
                 statusMessage: res.ok ? `✓ ${res.message}` : `✗ ${res.message}`,
                 models: res.models ?? [],
                 selectedModelIdx: 0,
@@ -394,17 +511,38 @@ export function AppShell({
         return;
       }
       if (overlay.kind === "connect_provider") {
-        const cat = runtime.listProviderCatalog();
+        const items = buildConnectItems(runtime.listProviderCatalog(), overlay.query ?? "");
         if (key.name === "up") {
           setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
         } else if (key.name === "down") {
           setOverlay({
             ...overlay,
-            selectedIdx: Math.min(cat.length - 1, overlay.selectedIdx + 1),
+            selectedIdx: Math.min(Math.max(0, items.length - 1), overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "backspace") {
+          setOverlay({
+            ...overlay,
+            query: (overlay.query ?? "").slice(0, -1),
+            selectedIdx: 0,
           });
         } else if (key.name === "return" || key.name === "enter") {
-          const item = cat[overlay.selectedIdx];
-          if (item?.supported) {
+          const item = items[overlay.selectedIdx];
+          if (item?.kind === "custom_wizard") {
+            setOverlay({
+              kind: "connect_custom",
+              activeField: 0,
+              testing: false,
+              draft: {
+                id: "",
+                displayName: "",
+                baseUrl: "",
+                protocol: "openai-compatible",
+                authType: "api-key",
+                apiKey: "",
+                modelsCsv: "",
+              },
+            });
+          } else if (item?.supported) {
             setOverlay({
               kind: "connect_credentials",
               providerId: item.id,
@@ -414,6 +552,12 @@ export function AppShell({
               selectedModelIdx: 0,
             });
           }
+        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+          setOverlay({
+            ...overlay,
+            query: (overlay.query ?? "") + key.sequence,
+            selectedIdx: 0,
+          });
         }
         return;
       }
@@ -449,22 +593,296 @@ export function AppShell({
             ...overlay,
             selectedModelIdx: Math.min(overlay.models.length - 1, overlay.selectedModelIdx + 1),
           });
+        } else if (key.name === "t" && overlay.models.length > 0 && !overlay.testing) {
+          const chosen = overlay.models[overlay.selectedModelIdx];
+          const prov = runtime.providers.get(overlay.providerId);
+          if (chosen && prov.verifyInference) {
+            setOverlay({
+              ...overlay,
+              testing: true,
+              statusMessage: "Running 1-token inference probe…",
+            });
+            void prov.verifyInference(chosen.id).then((res) => {
+              setOverlay((curr) =>
+                curr.kind === "connect_credentials"
+                  ? {
+                      ...curr,
+                      testing: false,
+                      verificationStatus: res.status,
+                      statusMessage: res.ok ? `✓ ${res.message}` : `✗ ${res.message}`,
+                    }
+                  : curr,
+              );
+            });
+          }
         } else if ((key.name === "return" || key.name === "enter") && overlay.models.length > 0) {
           const chosen = overlay.models[overlay.selectedModelIdx];
           if (chosen) {
-            runtime.saveDefaultProviderConfig(overlay.providerId, chosen.id);
-            const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
-              providerId: overlay.providerId,
-              modelId: chosen.id,
-            });
-            setTuiState((p) => ({
-              ...p,
-              providerId: updated.providerId,
-              modelId: updated.modelId,
-              providerConfigured: true,
-            }));
             setOverlay({ kind: "none" });
-            pushSystemMessage(`Connected ${overlay.providerId} (${chosen.id}).`);
+            applyModelSelection(overlay.providerId, chosen.id, chosen);
+          }
+        }
+        return;
+      }
+      if (overlay.kind === "connect_custom") {
+        const protocols: ProviderProtocolConfig[] = [
+          "openai-compatible",
+          "openai-responses",
+          "anthropic-messages",
+          "gemini",
+        ];
+        const totalFields = 7;
+        const fieldKeys = [
+          "id",
+          "displayName",
+          "baseUrl",
+          "protocol",
+          "authType",
+          "apiKey",
+          "modelsCsv",
+        ] as const;
+
+        if (key.name === "tab" || key.name === "down") {
+          setOverlay({
+            ...overlay,
+            activeField: (overlay.activeField + 1) % totalFields,
+          });
+          return;
+        }
+        if (key.name === "up") {
+          setOverlay({
+            ...overlay,
+            activeField: (overlay.activeField - 1 + totalFields) % totalFields,
+          });
+          return;
+        }
+        if (
+          (key.name === "left" || key.name === "right" || key.name === "space") &&
+          overlay.activeField === 3
+        ) {
+          const curIdx = protocols.indexOf(overlay.draft.protocol);
+          const nextProto =
+            protocols[
+              (curIdx + (key.name === "left" ? -1 + protocols.length : 1)) % protocols.length
+            ] ?? "openai-compatible";
+          setOverlay({
+            ...overlay,
+            draft: { ...overlay.draft, protocol: nextProto },
+          });
+          return;
+        }
+        if (
+          (key.name === "left" || key.name === "right" || key.name === "space") &&
+          overlay.activeField === 4
+        ) {
+          setOverlay({
+            ...overlay,
+            draft: {
+              ...overlay.draft,
+              authType: overlay.draft.authType === "api-key" ? "keyless" : "api-key",
+            },
+          });
+          return;
+        }
+        if (key.name === "return" || key.name === "enter") {
+          const idSlug = overlay.draft.id
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]/g, "-");
+          const baseUrl = overlay.draft.baseUrl.trim();
+          const displayName = overlay.draft.displayName.trim() || idSlug;
+          if (!idSlug || !baseUrl) {
+            setOverlay({
+              ...overlay,
+              statusMessage: "Provider ID and Base URL are required.",
+            });
+            return;
+          }
+          const manualModels = overlay.draft.modelsCsv
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .map((id) => ({ id }));
+          try {
+            setOverlay({ ...overlay, testing: true, statusMessage: undefined });
+            const prov = runtime.saveAndRegisterCustomProvider(
+              idSlug,
+              {
+                displayName,
+                protocol: overlay.draft.protocol,
+                baseUrl,
+                authType: overlay.draft.authType,
+                headers: {},
+                allowInsecureHttp: baseUrl.startsWith("http://"),
+                models: manualModels,
+                enabled: true,
+              },
+              overlay.draft.apiKey.trim() || undefined,
+            );
+            void prov.validateConnection().then((res) => {
+              const models =
+                res.models && res.models.length > 0
+                  ? res.models
+                  : manualModels.map((m) => ({
+                      id: m.id,
+                      providerId: idSlug,
+                      displayName: m.id,
+                      contextWindowTokens: null,
+                      maxOutputTokens: null,
+                      capabilities: {
+                        streaming: true,
+                        toolCalling: true,
+                        reasoning: false,
+                        promptCaching: false,
+                      },
+                      pricingStatus: "unknown" as const,
+                    }));
+              if (models.length > 0) {
+                setOverlay({
+                  kind: "connect_credentials",
+                  providerId: idSlug,
+                  apiKeyInput: "",
+                  testing: false,
+                  verificationStatus: res.status,
+                  statusMessage: res.ok
+                    ? `✓ ${res.message}`
+                    : `Saved custom endpoint (${res.message})`,
+                  models,
+                  selectedModelIdx: 0,
+                });
+              } else {
+                setOverlay({ kind: "none" });
+                pushSystemMessage(`Saved custom provider ${idSlug} (${res.message}).`);
+              }
+            });
+          } catch (err) {
+            setOverlay({
+              ...overlay,
+              testing: false,
+              statusMessage: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        const activeKey = fieldKeys[overlay.activeField];
+        if (activeKey && activeKey !== "protocol" && activeKey !== "authType") {
+          if (key.name === "backspace") {
+            const currVal = overlay.draft[activeKey];
+            setOverlay({
+              ...overlay,
+              draft: { ...overlay.draft, [activeKey]: currVal.slice(0, -1) },
+            });
+          } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+            const currVal = overlay.draft[activeKey];
+            setOverlay({
+              ...overlay,
+              draft: { ...overlay.draft, [activeKey]: currVal + key.sequence },
+            });
+          }
+        }
+        return;
+      }
+      if (overlay.kind === "providers") {
+        const q = overlay.query.trim().toLowerCase();
+        const catalog = runtime.listProviderCatalog();
+        const filtered = q
+          ? catalog.filter(
+              (p) =>
+                p.id.toLowerCase().includes(q) ||
+                p.displayName.toLowerCase().includes(q) ||
+                (p.category ?? "").toLowerCase().includes(q),
+            )
+          : catalog;
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, filtered.length - 1), overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "backspace") {
+          setOverlay({ ...overlay, query: overlay.query.slice(0, -1), selectedIdx: 0 });
+        } else if (key.name === "v") {
+          const item = filtered[overlay.selectedIdx];
+          if (item?.supported) {
+            setOverlay({ ...overlay, message: `Verifying ${item.displayName}…` });
+            void runtime.verifyProviderConnection(item.id).then((res) => {
+              setOverlay((curr) =>
+                curr.kind === "providers"
+                  ? {
+                      ...curr,
+                      statuses: {
+                        ...curr.statuses,
+                        [item.id]: {
+                          configured: res.ok,
+                          label: res.status ?? (res.ok ? "ok" : "error"),
+                          state: res.ok ? `✓ ${res.status}` : `✗ ${res.status ?? "error"}`,
+                        },
+                      },
+                      message: `${item.displayName}: ${res.message}`,
+                    }
+                  : curr,
+              );
+            });
+          }
+        } else if (key.name === "d") {
+          const item = filtered[overlay.selectedIdx];
+          if (item) {
+            const res = runtime.disconnectProvider(item.id);
+            setOverlay({
+              ...overlay,
+              statuses: {
+                ...overlay.statuses,
+                [item.id]: {
+                  configured: res.envStillActive,
+                  label: res.envStillActive ? "env active" : "removed",
+                  state: res.envStillActive ? "env active" : "disconnected",
+                },
+              },
+              message:
+                res.removedKey || res.removedCustomConfig
+                  ? `Disconnected ${item.displayName}${res.envStillActive ? " (env var still active)" : ""}.`
+                  : `No stored credentials for ${item.displayName}.`,
+            });
+          }
+        } else if (key.name === "return" || key.name === "enter") {
+          const item = filtered[overlay.selectedIdx];
+          if (item?.supported) {
+            setOverlay({
+              kind: "connect_credentials",
+              providerId: item.id,
+              apiKeyInput: "",
+              testing: false,
+              models: [],
+              selectedModelIdx: 0,
+            });
+          }
+        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+          setOverlay({ ...overlay, query: overlay.query + key.sequence, selectedIdx: 0 });
+        }
+        return;
+      }
+      if (overlay.kind === "disconnect_provider") {
+        if (key.name === "up") {
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        } else if (key.name === "down") {
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(Math.max(0, overlay.items.length - 1), overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "return" || key.name === "enter") {
+          const target = overlay.items[overlay.selectedIdx];
+          if (target) {
+            const res = runtime.disconnectProvider(target.id);
+            const remaining = overlay.items.filter((i) => i.id !== target.id);
+            setOverlay({
+              ...overlay,
+              items: remaining,
+              selectedIdx: Math.min(overlay.selectedIdx, Math.max(0, remaining.length - 1)),
+              message: res.envStillActive
+                ? `Removed stored key for ${target.displayName} (env var remains set).`
+                : `Disconnected ${target.displayName}.`,
+            });
           }
         }
         return;
@@ -489,28 +907,38 @@ export function AppShell({
         return;
       }
       if (overlay.kind === "models") {
+        const filtered = filterModels(
+          overlay.models,
+          overlay.query ?? "",
+          overlay.recentKeys ?? [],
+        );
         if (key.name === "up") {
           setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
         } else if (key.name === "down") {
           setOverlay({
             ...overlay,
-            selectedIdx: Math.min(Math.max(0, overlay.models.length - 1), overlay.selectedIdx + 1),
+            selectedIdx: Math.min(Math.max(0, filtered.length - 1), overlay.selectedIdx + 1),
+          });
+        } else if (key.name === "backspace") {
+          setOverlay({
+            ...overlay,
+            query: (overlay.query ?? "").slice(0, -1),
+            selectedIdx: 0,
           });
         } else if (key.name === "return" || key.name === "enter") {
-          const m = overlay.models[overlay.selectedIdx];
-          if (m && stateRef.current.runState === "IDLE") {
-            const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
-              providerId: m.providerId,
-              modelId: m.id,
-            });
-            setTuiState((p) => ({
-              ...p,
-              providerId: updated.providerId,
-              modelId: updated.modelId,
-              usage: { ...p.usage, contextWindowTokens: m.contextWindowTokens },
-            }));
-          }
+          const m = filtered[overlay.selectedIdx];
           setOverlay({ kind: "none" });
+          if (m) {
+            applyModelSelection(m.providerId, m.id, m);
+          } else if (overlay.query?.trim()) {
+            applyModelSelection(stateRef.current.providerId, overlay.query.trim());
+          }
+        } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+          setOverlay({
+            ...overlay,
+            query: (overlay.query ?? "") + key.sequence,
+            selectedIdx: 0,
+          });
         }
         return;
       }
@@ -827,6 +1255,15 @@ export function AppShell({
         setHistoryCursor(nextIdx);
         setDraft(nextIdx < 0 ? "" : (inputHistory[nextIdx] ?? ""));
       }
+      return;
+    }
+    if (key.name === "pageup") {
+      setStickyBottom(false);
+      return;
+    }
+    if (key.name === "end" || (key.name === "pagedown" && key.ctrl)) {
+      setStickyBottom(true);
+      setHasNewOutput(false);
     }
   });
 
@@ -844,7 +1281,11 @@ export function AppShell({
         paddingTop: 1,
       }}
     >
-      <scrollbox style={{ flexGrow: 1, width: "100%" }} stickyScroll={true} stickyStart="bottom">
+      <scrollbox
+        style={{ flexGrow: 1, width: "100%" }}
+        stickyScroll={stickyBottom}
+        stickyStart="bottom"
+      >
         {showWelcome && (
           <WelcomeView
             state={tuiState}
@@ -868,10 +1309,17 @@ export function AppShell({
         />
       </scrollbox>
 
+      {!stickyBottom && hasNewOutput && (
+        <text style={{ fg: theme.brand.accent, flexShrink: 0 }}>
+          {`${glyphs.pending} New output below — press End to follow`}
+        </text>
+      )}
+
       <OverlayHost
         overlay={overlay}
         state={tuiState}
         providerCatalog={runtime.listProviderCatalog()}
+        configuredProviders={buildConfiguredMap()}
         theme={theme}
         glyphs={glyphs}
         width={width}

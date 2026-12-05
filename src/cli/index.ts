@@ -397,10 +397,13 @@ scheduleCmd
 
 scheduleCmd
   .command("create")
-  .description("Create a recurring scheduled task (e.g. every:15m)")
+  .description("Create a scheduled task (--every, --once, or --cron)")
   .requiredOption("--name <name>", "Task name")
   .requiredOption("--prompt <prompt>", "Prompt to run")
-  .requiredOption("--every <interval>", "Schedule interval (e.g. every:15m, every:1h)")
+  .option("--every <interval>", "Recurring interval (e.g. every:15m, every:1h)")
+  .option("--once <when>", "One-shot reminder (e.g. once:10m or once:2026-12-31T09:00:00Z)")
+  .option("--cron <expr>", "Standard 5-field cron expression (e.g. '0 9 * * 1-5')")
+  .option("--timezone <tz>", "IANA timezone (default local)")
   .option("--agent <profile>", "Agent profile (coding | personal)", "personal")
   .option("--mode <mode>", "Coding mode (plan | build)", "plan")
   .option("--cwd <path>", "Workspace root", process.cwd())
@@ -408,17 +411,27 @@ scheduleCmd
     (opts: {
       name: string;
       prompt: string;
-      every: string;
+      every?: string;
+      once?: string;
+      cron?: string;
+      timezone?: string;
       agent: string;
       mode: string;
       cwd: string;
     }) => {
+      const scheduleExpr = opts.every ?? opts.once ?? opts.cron;
+      if (!scheduleExpr) {
+        process.stderr.write("Provide one of --every, --once, or --cron.\n");
+        process.exitCode = 2;
+        return;
+      }
       const rt = new HarnessRuntime();
       try {
         const task = rt.scheduler.createTask({
           name: opts.name,
           prompt: opts.prompt,
-          schedule: opts.every,
+          schedule: scheduleExpr,
+          timezone: opts.timezone,
           workspaceRoot: resolve(opts.cwd),
           profile: opts.agent === "coding" ? "coding" : "personal",
           mode: opts.mode === "build" ? "build" : "plan",
@@ -429,6 +442,46 @@ scheduleCmd
       }
     },
   );
+
+scheduleCmd
+  .command("run-now")
+  .description("Execute a scheduled task immediately (headless, no auto-approval)")
+  .argument("<taskId>", "Scheduled task ID")
+  .action(async (taskId: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const res = await rt.scheduler.runNow(rt, taskId);
+      process.stdout.write(`${JSON.stringify(res)}\n`);
+    } finally {
+      rt.close();
+    }
+  });
+
+scheduleCmd
+  .command("history")
+  .description("Show scheduled task execution history")
+  .option("--task <taskId>", "Filter by scheduled task ID")
+  .option("--limit <n>", "Max entries", "30")
+  .option("--json", "Emit JSON")
+  .action((opts: { task?: string; limit: string; json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const runs = rt.scheduler.listHistory(opts.task, Number(opts.limit) || 30);
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(runs)}\n`);
+      } else if (runs.length === 0) {
+        process.stdout.write("No schedule runs recorded.\n");
+      } else {
+        for (const r of runs) {
+          process.stdout.write(
+            `${r.id}  task=${r.taskId}  [${r.status}]  outcome=${r.outcome ?? "-"}  ${r.startedAt}\n`,
+          );
+        }
+      }
+    } finally {
+      rt.close();
+    }
+  });
 
 scheduleCmd
   .command("delete")

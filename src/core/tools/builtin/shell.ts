@@ -22,76 +22,85 @@ function formatCommandTarget(input: z.infer<typeof ShellInputSchema>): string {
   return input.command ?? "";
 }
 
-export const shellTool: ToolDefinition<z.infer<typeof ShellInputSchema>> = {
-  name: "shell",
-  verb: "Run",
-  description:
-    "Execute an authorized command inside the workspace with restricted env and timeout.",
-  category: "execute",
-  risk: "high",
-  readOnly: false,
-  concurrencySafe: false,
-  profiles: ["coding"],
-  timeoutMs: 120_000,
-  inputSchema: ShellInputSchema,
-  describeTarget(input) {
-    return formatCommandTarget(input);
-  },
-  resolvePath(input) {
-    return input.cwd || ".";
-  },
-  describeReason(input) {
-    const cls = classifyCommand(formatCommandTarget(input));
-    return `Execute command (${cls.scope}): ${formatCommandTarget(input)}`;
-  },
-  canApproveSession(input) {
-    return classifyCommand(formatCommandTarget(input)).canApproveSession;
-  },
-  async execute(input, ctx) {
-    const resolvedCwd = resolveCanonicalTarget(input.cwd || ".", ctx.workspaceRoot);
-    if (!resolvedCwd.insideWorkspace) {
-      throw new HarnessError(
-        "PERMISSION_DENIED",
-        `Working directory must remain inside workspace root: ${input.cwd}`,
-      );
-    }
+export function createShellTool(
+  getSandbox?: () => { mode: "auto" | "bwrap" | "none"; allowNetwork?: boolean },
+): ToolDefinition<z.infer<typeof ShellInputSchema>> {
+  return {
+    name: "shell",
+    verb: "Run",
+    description:
+      "Execute an authorized command inside the workspace with restricted env and timeout.",
+    category: "execute",
+    risk: "high",
+    readOnly: false,
+    concurrencySafe: false,
+    profiles: ["coding"],
+    timeoutMs: 120_000,
+    inputSchema: ShellInputSchema,
+    describeTarget(input) {
+      return formatCommandTarget(input);
+    },
+    resolvePath(input) {
+      return input.cwd || ".";
+    },
+    describeReason(input) {
+      const cls = classifyCommand(formatCommandTarget(input));
+      return `Execute command (${cls.scope}): ${formatCommandTarget(input)}`;
+    },
+    canApproveSession(input) {
+      return classifyCommand(formatCommandTarget(input)).canApproveSession;
+    },
+    async execute(input, ctx) {
+      const resolvedCwd = resolveCanonicalTarget(input.cwd || ".", ctx.workspaceRoot);
+      if (!resolvedCwd.insideWorkspace) {
+        throw new HarnessError(
+          "PERMISSION_DENIED",
+          `Working directory must remain inside workspace root: ${input.cwd}`,
+        );
+      }
 
-    const argv =
-      input.argv && input.argv.length > 0
-        ? input.argv
-        : process.platform === "win32"
-          ? ["cmd", "/c", input.command ?? ""]
-          : ["sh", "-c", input.command ?? ""];
+      const argv =
+        input.argv && input.argv.length > 0
+          ? input.argv
+          : process.platform === "win32"
+            ? ["cmd", "/c", input.command ?? ""]
+            : ["sh", "-c", input.command ?? ""];
 
-    const res = await runSubprocess({
-      argv,
-      cwd: resolvedCwd.canonicalPath,
-      timeoutMs: input.timeoutMs,
-      signal: ctx.signal,
-    });
+      const res = await runSubprocess({
+        argv,
+        cwd: resolvedCwd.canonicalPath,
+        timeoutMs: input.timeoutMs,
+        signal: ctx.signal,
+        sandbox: getSandbox?.(),
+      });
 
-    if (res.cancelled) {
+      if (res.cancelled) {
+        return {
+          summary: res.terminationVerified
+            ? "cancelled; process terminated"
+            : "cancelled; process termination unconfirmed",
+          outputText: res.combinedOutput || "Command cancelled.",
+          exitCode: res.exitCode || 130,
+        };
+      }
+
+      if (res.timedOut) {
+        return {
+          summary: `timed out after ${input.timeoutMs}ms`,
+          outputText: res.combinedOutput || `Timed out after ${input.timeoutMs}ms`,
+          exitCode: res.exitCode || 124,
+        };
+      }
+
       return {
-        summary: res.terminationVerified
-          ? "cancelled; process terminated"
-          : "cancelled; process termination unconfirmed",
-        outputText: res.combinedOutput || "Command cancelled.",
-        exitCode: res.exitCode || 130,
+        summary:
+          (res.exitCode === 0 ? `exit 0 (${res.durationMs}ms)` : `exit ${res.exitCode}`) +
+          (res.sandboxed ? " (bwrap sandbox)" : ""),
+        outputText: res.combinedOutput || `(no output, exit ${res.exitCode})`,
+        exitCode: res.exitCode,
       };
-    }
+    },
+  };
+}
 
-    if (res.timedOut) {
-      return {
-        summary: `timed out after ${input.timeoutMs}ms`,
-        outputText: res.combinedOutput || `Timed out after ${input.timeoutMs}ms`,
-        exitCode: res.exitCode || 124,
-      };
-    }
-
-    return {
-      summary: res.exitCode === 0 ? `exit 0 (${res.durationMs}ms)` : `exit ${res.exitCode}`,
-      outputText: res.combinedOutput || `(no output, exit ${res.exitCode})`,
-      exitCode: res.exitCode,
-    };
-  },
-};
+export const shellTool = createShellTool();

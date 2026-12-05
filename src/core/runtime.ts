@@ -21,6 +21,7 @@ import {
   type SessionRecord,
 } from "../infrastructure/database/sqlite.ts";
 import { createLogger, type AppLogger } from "../infrastructure/logging/logger.ts";
+import { detectSandboxCapability } from "../infrastructure/platform/sandbox.ts";
 import { HarnessError } from "../shared/errors.ts";
 import { discoverCustomAgents, type ResolvedCustomAgent } from "./agent/custom-agents.ts";
 import { executeAgentRun, type RunResult } from "./agent/loop.ts";
@@ -86,10 +87,11 @@ import {
   webFetchTool,
 } from "./tools/builtin/personal-info.ts";
 import { launchAppTool, processKillTool, processListTool } from "./tools/builtin/personal-ops.ts";
+import { docCreateTool, docInspectTool } from "./tools/builtin/personal-docs.ts";
 import { createMcpResourceTools } from "./tools/builtin/mcp-tools.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
-import { shellTool } from "./tools/builtin/shell.ts";
+import { createShellTool } from "./tools/builtin/shell.ts";
 import { createSkillTool } from "./tools/builtin/skill.ts";
 import { createTaskTool } from "./tools/builtin/task.ts";
 import { todoTool } from "./tools/builtin/todo.ts";
@@ -235,7 +237,7 @@ export class HarnessRuntime {
       this.tools.register(writeTool);
       this.tools.register(editTool);
       this.tools.register(applyPatchTool);
-      this.tools.register(shellTool);
+      this.tools.register(createShellTool(() => this.config.sandbox));
       this.tools.register(gitStatusTool);
       this.tools.register(gitDiffTool);
       this.tools.register(gitLogTool);
@@ -261,6 +263,8 @@ export class HarnessRuntime {
       this.tools.register(processListTool);
       this.tools.register(processKillTool);
       this.tools.register(launchAppTool);
+      this.tools.register(docInspectTool);
+      this.tools.register(docCreateTool);
       this.tools.register(createMemorySearchTool(this.memory));
       this.tools.register(createMemorySaveTool(this.memory));
       for (const mcpTool of createMcpResourceTools(this.mcp)) {
@@ -809,6 +813,13 @@ export class HarnessRuntime {
   }
 
   getDiagnostics() {
+    const sb = detectSandboxCapability();
+    const isolationMode =
+      this.config.sandbox.mode === "none"
+        ? "unsandboxed-host-user (sandbox disabled by config; path and approval guardrails active)"
+        : sb.available
+          ? `bwrap (${sb.binaryPath}, path and approval guardrails active)`
+          : `unsandboxed-host-user (bwrap unavailable: ${sb.reason ?? "unknown"}; path and approval guardrails active)`;
     return {
       dataDir: getDefaultDataDir(),
       dbPath: this.db.path,
@@ -816,7 +827,8 @@ export class HarnessRuntime {
       defaultProvider: this.config.provider.defaultProvider,
       defaultModel: this.config.provider.defaultModel,
       deepseekCredential: this.credentials.getStatus("deepseek"),
-      isolationMode: "unsandboxed-host-user (path and approval guardrails active)",
+      sandboxCapability: sb,
+      isolationMode,
     };
   }
 }

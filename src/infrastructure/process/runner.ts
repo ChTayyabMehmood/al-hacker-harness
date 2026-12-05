@@ -1,4 +1,5 @@
 import type { RiskLevel } from "../../core/permissions/types.ts";
+import { buildSandboxedArgv } from "../platform/sandbox.ts";
 
 const STRIPPED_ENV_KEYS = new Set([
   "DEEPSEEK_API_KEY",
@@ -124,6 +125,10 @@ export interface SubprocessOptions {
   maxCaptureBytes?: number;
   signal: AbortSignal;
   env?: Record<string, string>;
+  sandbox?: {
+    mode: "auto" | "bwrap" | "none";
+    allowNetwork?: boolean;
+  };
 }
 
 export interface SubprocessResult {
@@ -134,6 +139,7 @@ export interface SubprocessResult {
   timedOut: boolean;
   cancelled: boolean;
   terminationVerified: boolean;
+  sandboxed?: boolean;
   durationMs: number;
 }
 
@@ -205,11 +211,19 @@ export async function runSubprocess(options: SubprocessOptions): Promise<Subproc
   const maxCaptureBytes = options.maxCaptureBytes ?? 512_000;
   const env = buildRestrictedEnv(options.env);
 
+  const sandboxApplied = options.sandbox
+    ? buildSandboxedArgv(options.argv, {
+        workspaceRoot: options.cwd,
+        mode: options.sandbox.mode,
+        allowNetwork: options.sandbox.allowNetwork,
+      })
+    : { argv: options.argv, sandboxed: false };
+
   // On POSIX wrap non-direct or shell commands in a new session/process group via setsid/detached where supported.
   const spawnCmd =
     process.platform === "linux" && Bun.which("setsid")
-      ? ["setsid", "--wait", ...options.argv]
-      : options.argv;
+      ? ["setsid", "--wait", ...sandboxApplied.argv]
+      : sandboxApplied.argv;
 
   const proc = Bun.spawn(spawnCmd, {
     cwd: options.cwd,
@@ -280,6 +294,7 @@ export async function runSubprocess(options: SubprocessOptions): Promise<Subproc
       timedOut,
       cancelled,
       terminationVerified,
+      sandboxed: sandboxApplied.sandboxed,
       durationMs: Date.now() - startMs,
     };
   } finally {

@@ -17,6 +17,7 @@ import {
   ScriptedMockProvider,
 } from "../../src/index.ts";
 import { LocalCredentialStore } from "../../src/infrastructure/credentials/store.ts";
+import { buildSandboxedArgv } from "../../src/infrastructure/platform/sandbox.ts";
 
 describe("Security boundaries (SEC01–SEC06)", () => {
   const dirs: string[] = [];
@@ -301,5 +302,57 @@ describe("Security boundaries (SEC01–SEC06)", () => {
     const res = await runPromise;
     expect(res.outcome).toBe("cancelled");
     expect(res.elapsedMs).toBeLessThan(3000);
+  });
+
+  test("SEC07: OS sandbox fails closed when strict bwrap mode is requested without availability", () => {
+    const { ws } = makeEnv();
+    expect(() =>
+      buildSandboxedArgv(["sh", "-c", "echo hi"], {
+        workspaceRoot: ws,
+        mode: "bwrap",
+        capabilityOverride: {
+          available: false,
+          mode: "none",
+          reason: "user namespaces disabled",
+        },
+      }),
+    ).toThrow("Strict OS sandbox");
+
+    const built = buildSandboxedArgv(["sh", "-c", "echo hi"], {
+      workspaceRoot: ws,
+      mode: "bwrap",
+      allowNetwork: false,
+      capabilityOverride: {
+        available: true,
+        mode: "bwrap",
+        binaryPath: "/usr/bin/bwrap",
+      },
+    });
+    expect(built.sandboxed).toBe(true);
+    expect(built.argv).toContain("--unshare-net");
+    expect(built.argv).toContain("--die-with-parent");
+    expect(built.argv).toContain(ws);
+  });
+
+  test("SEC08: untrusted MCP tool annotations & injection strings are sanitized safely", async () => {
+    const { ws, artifacts } = makeEnv();
+    const { sanitizeMcpText } = await import("../../src/core/mcp/json-schema.ts");
+    const dirty = "Result\x1b[31mRed\x1b[0m\u0007 Done";
+    const clean = sanitizeMcpText(dirty);
+    expect(clean).not.toContain("\x1b");
+    expect(clean).not.toContain("\u0007");
+    expect(clean).toContain("ResultRed Done");
+
+    const rt = new HarnessRuntime({
+      workspaceRoot: ws,
+      dbPath: ":memory:",
+      artifactDir: artifacts,
+      providers: [new ScriptedMockProvider([{ textChunks: ["ok"], finishReason: "stop" }])],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    runtimes.push(rt);
+    expect(rt.getDiagnostics().isolationMode.length).toBeGreaterThan(10);
   });
 });

@@ -2,6 +2,7 @@ import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { loadConfig } from "../../config/schema.ts";
 import { HarnessRuntime } from "../../core/runtime.ts";
 import { getDefaultDataDir } from "../../infrastructure/credentials/store.ts";
+import { detectSandboxCapability } from "../../infrastructure/platform/sandbox.ts";
 import { HARNESS_CLI_NAME, HARNESS_VERSION } from "../../shared/version.ts";
 
 function checkBinary(name: string): { available: boolean; path?: string } {
@@ -37,6 +38,7 @@ export async function runDoctorCommand(options: { json?: boolean }): Promise<num
       platform: `${process.platform}-${process.arch}`,
       ripgrep: checkBinary("rg"),
       git: checkBinary("git"),
+      sandbox: detectSandboxCapability(),
       tty: Boolean(process.stdin.isTTY && process.stdout.isTTY),
       dataDirWritable: dirCheck.writable,
       dataDirError: dirCheck.reason,

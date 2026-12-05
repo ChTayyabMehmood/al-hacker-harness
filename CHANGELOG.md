@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Phases 6–8 — Personal Agent, MCP Extensibility, and Scheduler
+- Added Personal profile tools: `mkdir`, `move`, `copy`, `delete`, `batch_move` (preview & collision-safe), `metadata`, `system_info`, `datetime`, `web_fetch` (SSRF private/local host blocking), `memory_search`, and `memory_save`.
+- Added `McpManager` (`@modelcontextprotocol/sdk` stdio client) with explicit `trusted` gating, restricted env, namespaced tools, and clean shutdown.
+- Added bounded read-only `task` subagent (`explore` / `review`, max depth 1, parent abort propagation).
+- Added persistent `TaskScheduler` (`every:Ns|m|h|d`, timezone validation, duplicate prevention, automatic pause on unapproved headless mutations) and `alhacker schedule` CLI commands.
+
 ### Phase 5 — Self-Development Candidate
 - Added `bun run build:exe` compiling standalone host binary `dist/alhacker`.
 - Added 20-task coding benchmark suite (`benchmarks/tasks.json`, `benchmarks/runner.ts`) covering all 8 engineering categories (`20/20` mock pass).

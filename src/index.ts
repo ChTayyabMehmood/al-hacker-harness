@@ -50,6 +50,9 @@ export {
   findSafeCompactionCutoff,
   type CompactionResult,
 } from "./core/context/compactor.ts";
+export { McpManager, type McpServerConfig } from "./core/mcp/client.ts";
+export { TaskScheduler, parseIntervalMs, validateTimezone } from "./core/scheduler/scheduler.ts";
+export { isPrivateOrLocalHost } from "./core/tools/builtin/personal-info.ts";
 export type {
   ApprovalRecord,
   ApprovalHandler,

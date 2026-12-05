@@ -165,6 +165,84 @@ skillsCmd
     }
   });
 
+const scheduleCmd = program
+  .command("schedule")
+  .description("Manage persistent scheduled tasks (runs only while scheduler process is active)");
+
+scheduleCmd
+  .command("list")
+  .description("List scheduled tasks")
+  .option("--json", "Emit JSON")
+  .action((opts: { json?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const list = rt.scheduler.listTasks();
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(list)}\n`);
+      } else if (list.length === 0) {
+        process.stdout.write("No scheduled tasks.\n");
+      } else {
+        for (const t of list) {
+          process.stdout.write(
+            `${t.id}  [${t.enabled ? "enabled" : "paused"}]  ${t.cronOrInterval}  next=${t.nextRunAt}  ${t.name}\n`,
+          );
+        }
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+scheduleCmd
+  .command("create")
+  .description("Create a recurring scheduled task (e.g. every:15m)")
+  .requiredOption("--name <name>", "Task name")
+  .requiredOption("--prompt <prompt>", "Prompt to run")
+  .requiredOption("--every <interval>", "Schedule interval (e.g. every:15m, every:1h)")
+  .option("--agent <profile>", "Agent profile (coding | personal)", "personal")
+  .option("--mode <mode>", "Coding mode (plan | build)", "plan")
+  .option("--cwd <path>", "Workspace root", process.cwd())
+  .action(
+    (opts: {
+      name: string;
+      prompt: string;
+      every: string;
+      agent: string;
+      mode: string;
+      cwd: string;
+    }) => {
+      const rt = new HarnessRuntime();
+      try {
+        const task = rt.scheduler.createTask({
+          name: opts.name,
+          prompt: opts.prompt,
+          schedule: opts.every,
+          workspaceRoot: resolve(opts.cwd),
+          profile: opts.agent === "coding" ? "coding" : "personal",
+          mode: opts.mode === "build" ? "build" : "plan",
+        });
+        process.stdout.write(`${JSON.stringify(task, null, 2)}\n`);
+      } finally {
+        rt.close();
+      }
+    },
+  );
+
+scheduleCmd
+  .command("delete")
+  .description("Delete a scheduled task")
+  .argument("<taskId>", "Scheduled task ID")
+  .action((taskId: string) => {
+    const rt = new HarnessRuntime();
+    try {
+      const ok = rt.scheduler.deleteTask(taskId);
+      process.stdout.write(ok ? `Deleted ${taskId}\n` : `Not found: ${taskId}\n`);
+      if (!ok) process.exitCode = 1;
+    } finally {
+      rt.close();
+    }
+  });
+
 if (import.meta.main) {
   await program.parseAsync(process.argv);
 }

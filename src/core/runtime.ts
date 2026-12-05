@@ -32,6 +32,8 @@ import type { ApprovalHandler, ApprovalRecord } from "./permissions/types.ts";
 import { DeepSeekProvider } from "./providers/deepseek.ts";
 import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registry.ts";
 import type { ModelInfo, ModelProvider } from "./providers/types.ts";
+import { McpManager } from "./mcp/client.ts";
+import { TaskScheduler } from "./scheduler/scheduler.ts";
 import { SkillEngine, type SkillEntry } from "./skills/engine.ts";
 import { LocalArtifactStore } from "./telemetry/artifacts.ts";
 import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
@@ -42,10 +44,21 @@ import { gitDiffTool, gitStatusTool } from "./tools/builtin/git.ts";
 import { globTool } from "./tools/builtin/glob.ts";
 import { grepTool } from "./tools/builtin/grep.ts";
 import { lsTool } from "./tools/builtin/ls.ts";
+import { createMemorySaveTool, createMemorySearchTool } from "./tools/builtin/memory-tools.ts";
+import {
+  batchMoveTool,
+  copyTool,
+  deleteTool,
+  metadataTool,
+  mkdirTool,
+  moveTool,
+} from "./tools/builtin/personal-files.ts";
+import { datetimeTool, systemInfoTool, webFetchTool } from "./tools/builtin/personal-info.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
 import { shellTool } from "./tools/builtin/shell.ts";
 import { createSkillTool } from "./tools/builtin/skill.ts";
+import { createTaskTool } from "./tools/builtin/task.ts";
 import { todoTool } from "./tools/builtin/todo.ts";
 import { writeTool } from "./tools/builtin/write.ts";
 import { ToolExecutor, ToolRegistry } from "./tools/registry.ts";
@@ -106,6 +119,8 @@ export class HarnessRuntime {
   public readonly skills: SkillEngine;
   public readonly memory: MemoryManager;
   public readonly context: ContextAssembler;
+  public readonly mcp: McpManager;
+  public readonly scheduler: TaskScheduler;
   public artifacts?: ArtifactStoreRef;
   private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
   private readonly activeRunsById = new Map<string, ActiveRunEntry>();
@@ -134,6 +149,8 @@ export class HarnessRuntime {
     this.skills = new SkillEngine({ roots: defaultSkillRoots });
     this.memory = new MemoryManager(this.db);
     this.context = new ContextAssembler(this.db, this.skills, this.memory);
+    this.mcp = new McpManager(this.config.mcpServers);
+    this.scheduler = new TaskScheduler(this.db);
 
     if (options.providers && options.providers.length > 0) {
       for (const p of options.providers) {
@@ -165,6 +182,26 @@ export class HarnessRuntime {
       this.tools.register(askUserTool);
       this.tools.register(createSkillTool(this.skills));
       this.tools.register(createReadArtifactTool(this.artifactStore));
+      this.tools.register(mkdirTool);
+      this.tools.register(moveTool);
+      this.tools.register(copyTool);
+      this.tools.register(deleteTool);
+      this.tools.register(batchMoveTool);
+      this.tools.register(metadataTool);
+      this.tools.register(systemInfoTool);
+      this.tools.register(datetimeTool);
+      this.tools.register(webFetchTool);
+      this.tools.register(createMemorySearchTool(this.memory));
+      this.tools.register(createMemorySaveTool(this.memory));
+      this.tools.register(
+        createTaskTool({
+          db: this.db,
+          events: this.events,
+          providers: this.providers,
+          parentTools: this.tools,
+          budgets: this.config.budgets,
+        }),
+      );
     }
   }
 
@@ -172,6 +209,7 @@ export class HarnessRuntime {
     for (const active of this.activeRunsById.values()) {
       active.controller.abort();
     }
+    void this.mcp.closeAll();
     this.db.close();
   }
 

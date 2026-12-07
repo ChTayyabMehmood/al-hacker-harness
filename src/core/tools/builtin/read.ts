@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { z } from "zod";
 import { isProbablyBinary } from "../../../infrastructure/filesystem/safe-io.ts";
 import { HarnessError } from "../../../shared/errors.ts";
@@ -8,23 +8,44 @@ import type { ToolDefinition } from "../types.ts";
 const MAX_READ_BYTES = 2 * 1024 * 1024;
 
 const ReadInputSchema = z.object({
-  path: z.string().min(1),
-  startLine: z.number().int().min(1).optional(),
-  endLine: z.number().int().min(1).optional(),
+  path: z.string().min(1).describe("File or directory path to read (relative, absolute, or ~/...)"),
+  startLine: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("1-based line or entry number to start reading from"),
+  endLine: z.number().int().min(1).optional().describe("1-based line or entry number to stop at"),
+  offset: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Alias for startLine (1-based line or directory entry offset)"),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Maximum number of lines or directory entries to return (default 400)"),
 });
 
 export const readTool: ToolDefinition<z.infer<typeof ReadInputSchema>> = {
   name: "read",
   verb: "Read",
-  description: "Read UTF-8 text file contents with optional 1-based line range.",
+  description:
+    "Read UTF-8 text file contents or list directory entries. Text lines are prefixed '<line>: <content>' for reference only; use startLine/endLine or offset/limit for sections.",
   category: "read",
   risk: "low",
   readOnly: true,
   concurrencySafe: true,
   inputSchema: ReadInputSchema,
   describeTarget(input) {
-    if (input.startLine !== undefined || input.endLine !== undefined) {
-      return `${input.path}:${input.startLine ?? 1}-${input.endLine ?? "end"}`;
+    const start = input.startLine ?? input.offset;
+    const end =
+      input.endLine ?? (input.limit !== undefined ? (start ?? 1) + input.limit - 1 : undefined);
+    if (start !== undefined || end !== undefined) {
+      return `${input.path}:${start ?? 1}-${end ?? "end"}`;
     }
     return input.path;
   },
@@ -36,14 +57,37 @@ export const readTool: ToolDefinition<z.infer<typeof ReadInputSchema>> = {
     if (!existsSync(resolved.canonicalPath)) {
       throw new HarnessError("NOT_FOUND", `File not found: ${input.path}`);
     }
+    const rel = formatTargetPath(resolved, ctx.workspaceRoot, input.path);
+    const start = Math.max(1, input.startLine ?? input.offset ?? 1);
+    const maxWindow = input.limit ?? 400;
     const st = statSync(resolved.canonicalPath);
+
     if (st.isDirectory()) {
-      throw new HarnessError(
-        "VALIDATION_ERROR",
-        `Path is a directory, use ls instead: ${input.path}`,
-      );
+      const entries = readdirSync(resolved.canonicalPath, { withFileTypes: true })
+        .filter((e) => e.name !== ".git" && e.name !== "node_modules")
+        .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+        .sort((a, b) => a.localeCompare(b));
+      const end = Math.min(entries.length, input.endLine ?? start + maxWindow - 1);
+      if (start > end && entries.length > 0) {
+        throw new HarnessError(
+          "VALIDATION_ERROR",
+          `Invalid entry range ${start}-${end} for ${entries.length}-entry directory`,
+        );
+      }
+      const slice = entries.slice(start - 1, end);
+      const more = end < entries.length ? `\n... (${entries.length - end} more entries)` : "";
+      return {
+        summary: `${rel} (${slice.length} entries)`,
+        outputText: entries.length === 0 ? "(empty directory)" : `${slice.join("\n")}${more}`,
+      };
     }
-    if (st.size > MAX_READ_BYTES && input.startLine === undefined && input.endLine === undefined) {
+
+    if (
+      st.size > MAX_READ_BYTES &&
+      start === 1 &&
+      input.endLine === undefined &&
+      input.limit === undefined
+    ) {
       throw new HarnessError(
         "VALIDATION_ERROR",
         `File exceeds ${MAX_READ_BYTES} bytes (${st.size} bytes); specify startLine/endLine`,
@@ -60,8 +104,7 @@ export const readTool: ToolDefinition<z.infer<typeof ReadInputSchema>> = {
 
     const text = buf.toString("utf8");
     const lines = text.split(/\r?\n/);
-    const start = Math.max(1, input.startLine ?? 1);
-    const end = Math.min(lines.length, input.endLine ?? Math.min(lines.length, start + 399));
+    const end = Math.min(lines.length, input.endLine ?? start + maxWindow - 1);
     if (start > end && lines.length > 0) {
       throw new HarnessError(
         "VALIDATION_ERROR",
@@ -74,7 +117,6 @@ export const readTool: ToolDefinition<z.infer<typeof ReadInputSchema>> = {
       numbered.push(`${lineNo}: ${lines[lineNo - 1] ?? ""}`);
     }
 
-    const rel = formatTargetPath(resolved, ctx.workspaceRoot, input.path);
     const more = end < lines.length ? `\n... (${lines.length - end} more lines)` : "";
     return {
       summary: `${rel} (${start}-${end} of ${lines.length} lines)`,

@@ -11,10 +11,13 @@ import { formatTargetPath, resolveCanonicalTarget } from "../../permissions/engi
 import type { ToolDefinition } from "../types.ts";
 
 const EditInputSchema = z.object({
-  path: z.string().min(1),
-  oldText: z.string().min(1),
-  newText: z.string(),
-  replaceAll: z.boolean().default(false),
+  path: z.string().min(1).describe("Path to the file to modify"),
+  oldText: z.string().min(1).describe("Exact text block to find and replace"),
+  newText: z.string().describe("Replacement text (must differ from oldText)"),
+  replaceAll: z
+    .boolean()
+    .default(false)
+    .describe("Replace every occurrence of oldText instead of requiring a unique match"),
 });
 
 /**
@@ -99,7 +102,8 @@ function buildMismatchHint(contentLf: string, searchLf: string): string {
 export const editTool: ToolDefinition<z.infer<typeof EditInputSchema>> = {
   name: "edit",
   verb: "Edit",
-  description: "Replace exact text in an existing file; fails if missing or ambiguous.",
+  description:
+    "Replace exact text in an existing file (tolerates trailing whitespace/typographic differences safely; fails if missing or ambiguous unless replaceAll=true).",
   category: "write",
   risk: "medium",
   readOnly: false,

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
 import { resolve } from "node:path";
+import { loadImportedMcpConfigsFromFile } from "../core/mcp/importer.ts";
 import { installSkillFromDir, validateSkillDir } from "../core/skills/engine.ts";
 import { HarnessRuntime } from "../core/runtime.ts";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
@@ -666,6 +667,28 @@ mcpCmd
       const ok = await rt.removeMcpServer(name);
       process.stdout.write(ok ? `Removed MCP server "${name}".\n` : `Not found: ${name}\n`);
       if (!ok) process.exitCode = 1;
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
+  .command("import")
+  .description("Import MCP servers from OpenCode (opencode.json) or mcpServers JSON/JSONC")
+  .argument("<file>", "Path to opencode.json or MCP config JSONC file")
+  .option("--trusted", "Explicitly mark imported servers trusted (defaults to untrusted)")
+  .action((file: string, opts: { trusted?: boolean }) => {
+    const rt = new HarnessRuntime();
+    try {
+      const imported = loadImportedMcpConfigsFromFile(resolve(file), {
+        trusted: Boolean(opts.trusted),
+      });
+      for (const entry of imported) {
+        rt.saveAndRegisterMcpServer(entry.name, entry.config);
+      }
+      process.stdout.write(
+        `Imported ${imported.length} MCP server(s) from ${file} (trusted=${Boolean(opts.trusted)}): ${imported.map((e) => e.name).join(", ")}\n`,
+      );
     } finally {
       rt.close();
     }

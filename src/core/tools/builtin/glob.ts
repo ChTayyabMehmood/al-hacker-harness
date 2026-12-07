@@ -6,9 +6,9 @@ import type { ToolDefinition } from "../types.ts";
 const IGNORED_SEGMENTS = ["node_modules/", ".git/", "dist/", "build/", "coverage/", ".next/"];
 
 const GlobInputSchema = z.object({
-  pattern: z.string().min(1).max(300),
-  cwd: z.string().default("."),
-  maxResults: z.number().int().min(1).max(1000).default(200),
+  pattern: z.string().min(1).max(300).describe("Glob pattern (e.g. 'src/**/*.ts')"),
+  cwd: z.string().default(".").describe("Base directory to search from"),
+  maxResults: z.number().int().min(1).max(1000).default(200).describe("Maximum paths to return"),
 });
 
 export const globTool: ToolDefinition<z.infer<typeof GlobInputSchema>> = {

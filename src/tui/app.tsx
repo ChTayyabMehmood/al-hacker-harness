@@ -909,7 +909,18 @@ export function AppShell({
         }
         const activeKey = fieldKeys[overlay.activeField];
         if (activeKey && activeKey !== "protocol" && activeKey !== "authType") {
-          if (key.name === "backspace") {
+          if (key.ctrl && key.name === "v") {
+            const pasted = readSystemClipboard()
+              .replace(/[\r\n]/g, "")
+              .trim();
+            if (pasted.length > 0) {
+              const currVal = overlay.draft[activeKey];
+              setOverlay({
+                ...overlay,
+                draft: { ...overlay.draft, [activeKey]: currVal + pasted },
+              });
+            }
+          } else if (key.name === "backspace") {
             const currVal = overlay.draft[activeKey];
             setOverlay({
               ...overlay,

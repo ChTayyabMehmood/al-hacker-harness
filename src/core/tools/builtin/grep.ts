@@ -9,17 +9,23 @@ import type { ToolDefinition } from "../types.ts";
 const IGNORED_DIRS = ["node_modules", ".git", "dist", "build", "coverage", ".next"];
 
 const GrepInputSchema = z.object({
-  pattern: z.string().min(1).max(300),
-  path: z.string().default("."),
-  literal: z.boolean().default(false),
-  caseSensitive: z.boolean().default(true),
-  maxMatches: z.number().int().min(1).max(300).default(80),
+  pattern: z.string().min(1).max(300).describe("Regular expression or literal text to search"),
+  path: z.string().default(".").describe("File or directory path to search"),
+  include: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("Optional glob filter (e.g. '*.ts' or '*.{ts,tsx}')"),
+  literal: z.boolean().default(false).describe("Treat pattern as literal text instead of regex"),
+  caseSensitive: z.boolean().default(true).describe("Case-sensitive match (default true)"),
+  maxMatches: z.number().int().min(1).max(300).default(80).describe("Maximum matches to return"),
 });
 
 export const grepTool: ToolDefinition<z.infer<typeof GrepInputSchema>> = {
   name: "grep",
   verb: "Search",
-  description: "Search source files for a pattern using ripgrep (or safe fallback).",
+  description:
+    "Search source files for a regex or literal pattern using ripgrep (or safe fallback). Supports include glob filter (e.g. '*.ts').",
   category: "search",
   risk: "low",
   readOnly: true,
@@ -39,6 +45,9 @@ export const grepTool: ToolDefinition<z.infer<typeof GrepInputSchema>> = {
       const args = [rgBin, "--line-number", "--no-heading", "--color=never", "--max-count=20"];
       for (const dir of IGNORED_DIRS) {
         args.push("--glob", `!${dir}/**`);
+      }
+      if (input.include) {
+        args.push("--glob", input.include);
       }
       if (input.literal) args.push("--fixed-strings");
       if (!input.caseSensitive) args.push("--ignore-case");
@@ -88,7 +97,7 @@ export const grepTool: ToolDefinition<z.infer<typeof GrepInputSchema>> = {
         )
       : new RegExp(input.pattern, input.caseSensitive ? "g" : "gi");
 
-    const glob = new Bun.Glob("**/*");
+    const glob = new Bun.Glob(input.include ?? "**/*");
     const matches: string[] = [];
     const matchedFiles = new Set<string>();
 

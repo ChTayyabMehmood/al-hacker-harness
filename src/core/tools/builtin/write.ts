@@ -11,15 +11,16 @@ import { formatTargetPath, resolveCanonicalTarget } from "../../permissions/engi
 import type { ToolDefinition } from "../types.ts";
 
 const WriteInputSchema = z.object({
-  path: z.string().min(1),
-  content: z.string(),
-  overwrite: z.boolean().default(true),
+  path: z.string().min(1).describe("File path to create or overwrite (creates parent dirs)"),
+  content: z.string().describe("Full UTF-8 file content to write"),
+  overwrite: z.boolean().default(true).describe("Allow overwriting existing files (default true)"),
 });
 
 export const writeTool: ToolDefinition<z.infer<typeof WriteInputSchema>> = {
   name: "write",
   verb: "Write",
-  description: "Create or replace a UTF-8 file atomically inside the trusted workspace.",
+  description:
+    "Create a new file or overwrite an existing UTF-8 file atomically (automatically creating parent directories). Prefer `edit` for partial modifications.",
   category: "write",
   risk: "medium",
   readOnly: false,

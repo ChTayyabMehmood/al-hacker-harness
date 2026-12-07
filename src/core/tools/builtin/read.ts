@@ -1,9 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { relative } from "node:path";
 import { z } from "zod";
 import { isProbablyBinary } from "../../../infrastructure/filesystem/safe-io.ts";
 import { HarnessError } from "../../../shared/errors.ts";
-import { resolveCanonicalTarget } from "../../permissions/engine.ts";
+import { formatTargetPath, resolveCanonicalTarget } from "../../permissions/engine.ts";
 import type { ToolDefinition } from "../types.ts";
 
 const MAX_READ_BYTES = 2 * 1024 * 1024;
@@ -75,7 +74,7 @@ export const readTool: ToolDefinition<z.infer<typeof ReadInputSchema>> = {
       numbered.push(`${lineNo}: ${lines[lineNo - 1] ?? ""}`);
     }
 
-    const rel = relative(ctx.workspaceRoot, resolved.canonicalPath) || input.path;
+    const rel = formatTargetPath(resolved, ctx.workspaceRoot, input.path);
     const more = end < lines.length ? `\n... (${lines.length - end} more lines)` : "";
     return {
       summary: `${rel} (${start}-${end} of ${lines.length} lines)`,

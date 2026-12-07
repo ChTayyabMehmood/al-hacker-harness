@@ -439,5 +439,44 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
       await setup.renderOnce();
     });
     expect(setup.captureCharFrame()).toContain("sk-pasted-api-key-999");
+
+    // 4. Close /connect and verify /mcp and /tasks overlays open cleanly.
+    await act(async () => {
+      setup.mockInput.pressEscape();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      for (const ch of "/mcp") {
+        setup.mockInput.pressKey(ch);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      setup.mockInput.pressEnter();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    expect(setup.captureCharFrame()).toContain("/mcp");
+
+    await act(async () => {
+      setup.mockInput.pressEscape();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      for (const ch of "/tasks") {
+        setup.mockInput.pressKey(ch);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      setup.mockInput.pressEnter();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    expect(setup.captureCharFrame()).toContain("/tasks");
   });
 });

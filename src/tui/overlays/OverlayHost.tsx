@@ -1,3 +1,4 @@
+import type { InputRenderable } from "@opentui/core";
 import type React from "react";
 import type { AgentProfileId, ProviderProtocolConfig } from "../../config/schema.ts";
 import type { ContextInspection } from "../../core/context/assembler.ts";
@@ -124,6 +125,7 @@ export interface OverlayHostProps {
   theme: SemanticTheme;
   glyphs: GlyphSet;
   width: number;
+  apiKeyInputRef?: React.RefObject<InputRenderable | null>;
   onApiKeyInput?: (value: string) => void;
   onApiKeySubmit?: (value: string) => void;
 }
@@ -136,6 +138,7 @@ export function OverlayHost({
   theme,
   glyphs,
   width,
+  apiKeyInputRef,
   onApiKeyInput,
   onApiKeySubmit,
 }: OverlayHostProps): React.ReactNode {
@@ -239,7 +242,9 @@ export function OverlayHost({
               <box style={{ flexDirection: "row", width: "100%", height: 1 }}>
                 <text style={{ fg: theme.brand.accent }}>{`${glyphs.prompt} `}</text>
                 <input
-                  value={overlay.apiKeyInput}
+                  key={`apikey_${overlay.providerId}`}
+                  ref={apiKeyInputRef}
+                  maxLength={4096}
                   focused={!overlay.testing && overlay.models.length === 0}
                   placeholder={entry?.isLocal ? "(optional for local server)" : "sk-..."}
                   onInput={(v) => onApiKeyInput?.(v)}
@@ -266,7 +271,7 @@ export function OverlayHost({
                     const absIdx = slicedModels.start + i;
                     const focused = absIdx === overlay.selectedModelIdx;
                     return (
-                      <text key={m.id}>
+                      <text key={`${overlay.providerId}/${m.id}#${absIdx}`}>
                         <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
                           {focused ? `${glyphs.prompt} ` : "  "}
                         </span>
@@ -466,7 +471,7 @@ export function OverlayHost({
                   const focused = absIdx === safeIdx;
                   const recentTag = recentSet.has(`${m.providerId}/${m.id}`) ? "★ " : "";
                   return (
-                    <text key={`${m.providerId}/${m.id}`}>
+                    <text key={`${m.providerId}/${m.id}#${absIdx}`}>
                       <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
                         {focused ? `${glyphs.prompt} ` : "  "}
                       </span>

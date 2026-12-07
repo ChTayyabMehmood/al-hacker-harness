@@ -550,7 +550,7 @@ export class McpManager {
         if (oauthProvider?.lastAuthorizationUrl) {
           this.authUrls.set(name, oauthProvider.lastAuthorizationUrl.toString());
         }
-        const msg = `MCP server "${name}" requires OAuth authorization (${oauthProvider?.lastAuthorizationUrl?.toString() ?? "run `alhacker mcp auth " + name + "`"})`;
+        const msg = `MCP server "${name}" requires OAuth authorization (${oauthProvider?.lastAuthorizationUrl?.toString() ?? `run \`alhacker mcp auth ${name}\``})`;
         this.errors.set(name, msg);
         throw new HarnessError("AUTH_ERROR", msg, { cause: err });
       }
@@ -571,7 +571,7 @@ export class McpManager {
     openBrowserUrl?: (url: string) => void,
   ): Promise<{ ok: boolean; authUrl?: string; message: string }> {
     const cfg = this.servers.get(name);
-    if (!cfg || !cfg.url || cfg.auth?.type !== "oauth") {
+    if (!cfg?.url || cfg.auth?.type !== "oauth") {
       throw new HarnessError(
         "VALIDATION_ERROR",
         `MCP server "${name}" is not configured for remote OAuth`,

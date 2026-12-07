@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { CodingMode } from "../../config/schema.ts";
 import { classifyCommand } from "../../infrastructure/process/runner.ts";
@@ -26,12 +27,32 @@ const SENSITIVE_PATH_SEGMENTS = [
   `${sep}.alhacker${sep}credentials.json`,
 ];
 
+export function expandHomePath(inputPath: string): string {
+  if (inputPath === "~") return homedir();
+  if (inputPath.startsWith("~/") || inputPath.startsWith("~\\")) {
+    return resolve(homedir(), inputPath.slice(2));
+  }
+  return inputPath;
+}
+
+export function formatTargetPath(
+  resolved: { canonicalPath: string; insideWorkspace: boolean },
+  workspaceRoot: string,
+  fallback: string,
+): string {
+  if (!resolved.insideWorkspace) {
+    return resolved.canonicalPath;
+  }
+  return relative(workspaceRoot, resolved.canonicalPath).replace(/\\/g, "/") || fallback;
+}
+
 export function resolveCanonicalTarget(
   inputPath: string,
   workspaceRoot: string,
 ): { canonicalPath: string; insideWorkspace: boolean; isSymlinkEscape: boolean } {
   const realRoot = realpathSync(resolve(workspaceRoot));
-  const candidate = isAbsolute(inputPath) ? resolve(inputPath) : resolve(realRoot, inputPath);
+  const expanded = expandHomePath(inputPath);
+  const candidate = isAbsolute(expanded) ? resolve(expanded) : resolve(realRoot, expanded);
 
   if (existsSync(candidate)) {
     const realTarget = realpathSync(candidate);
@@ -158,7 +179,7 @@ export class PermissionEngine {
       if (req.category === "write" || req.category === "delete" || req.category === "execute") {
         return {
           decision: "deny",
-          reason: `Action "${req.operation}" is not permitted in Plan mode (read-only)`,
+          reason: `Action "${req.operation}" is not permitted in Plan mode (read-only). Switch to Build mode (/build or Shift+Tab) in this session to execute mutating actions.`,
           scope: "plan-mode-readonly",
           ruleKey,
           canApproveSession: false,
@@ -209,12 +230,13 @@ export class PermissionEngine {
         };
       }
       if (!resolved.insideWorkspace) {
-        // Outside workspace never auto-allows. Delete/write outside workspace require explicit approval (or deny in plan).
+        // Outside workspace never auto-allows. Authorized read/write actions may be granted per-target or for session.
+        const canSessionApprove = req.category !== "delete" && req.canApproveSession !== false;
         const hasSessionGrant = this.sessionRules.has(ruleKey);
-        if (hasSessionGrant && req.category === "read") {
+        if (hasSessionGrant && canSessionApprove) {
           return {
             decision: "allow",
-            reason: "Authorized by session rule for external read",
+            reason: `Authorized by session rule for external ${req.category}`,
             scope: `external:${req.canonicalPath}`,
             ruleKey,
             canApproveSession: false,
@@ -225,7 +247,7 @@ export class PermissionEngine {
           reason: `Target "${req.target}" resolves outside workspace root (${req.workspaceRoot})`,
           scope: `outside-workspace:${req.canonicalPath}`,
           ruleKey,
-          canApproveSession: req.category === "read",
+          canApproveSession: canSessionApprove,
         };
       }
     }

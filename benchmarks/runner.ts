@@ -41,12 +41,24 @@ export interface BenchmarkTaskResult {
   errorReason?: string;
 }
 
+export interface CategorySummary {
+  category: string;
+  total: number;
+  passed: number;
+  passRate: number;
+}
+
 export interface BenchmarkSummary {
   total: number;
   passed: number;
   failed: number;
   passRate: number;
   mode: "mock" | "live";
+  totalSteps: number;
+  totalTokens: number;
+  totalCachedTokens: number;
+  totalElapsedMs: number;
+  categoryStats: CategorySummary[];
   results: BenchmarkTaskResult[];
 }
 
@@ -159,12 +171,41 @@ export async function runBenchmarkSuite(options?: {
   }
 
   const passed = results.filter((r) => r.acceptancePassed).length;
+  const catMap = new Map<string, { total: number; passed: number }>();
+  let totalSteps = 0;
+  let totalTokens = 0;
+  let totalCachedTokens = 0;
+  let totalElapsedMs = 0;
+
+  for (const r of results) {
+    totalSteps += r.steps;
+    totalTokens += r.inputTokens + r.outputTokens;
+    totalCachedTokens += r.cachedInputTokens;
+    totalElapsedMs += r.elapsedMs;
+    const entry = catMap.get(r.category) ?? { total: 0, passed: 0 };
+    entry.total += 1;
+    if (r.acceptancePassed) entry.passed += 1;
+    catMap.set(r.category, entry);
+  }
+
+  const categoryStats: CategorySummary[] = [...catMap.entries()].map(([category, st]) => ({
+    category,
+    total: st.total,
+    passed: st.passed,
+    passRate: st.total > 0 ? Number(((st.passed / st.total) * 100).toFixed(1)) : 0,
+  }));
+
   return {
     total: results.length,
     passed,
     failed: results.length - passed,
     passRate: results.length > 0 ? Number(((passed / results.length) * 100).toFixed(1)) : 0,
     mode,
+    totalSteps,
+    totalTokens,
+    totalCachedTokens,
+    totalElapsedMs,
+    categoryStats,
     results,
   };
 }

@@ -11,12 +11,26 @@
     },
     "acceptanceCommand": ["bun", "test"],
     "mockPlan": [
-      { "toolName": "read", "input": { "path": "src/range.ts" } },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/range.ts"
+        }
+      },
       {
         "toolName": "edit",
-        "input": { "path": "src/range.ts", "oldText": "i < end", "newText": "i <= end" }
+        "input": {
+          "path": "src/range.ts",
+          "oldText": "i < end",
+          "newText": "i <= end"
+        }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -39,7 +53,12 @@
           "newText": "  if (!raw.trim()) return null;\n  return JSON.parse(raw);"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -62,7 +81,12 @@
           "newText": "  return s.trim().toLowerCase().replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\");"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -85,7 +109,12 @@
           "newText": "(await fetchNum())"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -108,7 +137,12 @@
           "newText": "[...new Set(items)]"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -131,7 +165,12 @@
           "newText": "export function add(a: number, b: number): number { return a + b; }\nexport function clamp(value: number, min: number, max: number): number {\n  return Math.min(max, Math.max(min, value));\n}"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -153,7 +192,12 @@
           "content": "export class MiniCache {\n  private map = new Map<string, number>();\n  constructor(private readonly cap: number) {}\n  get(k: string): number | undefined { return this.map.get(k); }\n  set(k: string, v: number): void {\n    if (this.map.has(k)) this.map.delete(k);\n    this.map.set(k, v);\n    if (this.map.size > this.cap) {\n      const oldest = this.map.keys().next().value;\n      if (oldest !== undefined) this.map.delete(oldest);\n    }\n  }\n}\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -175,7 +219,12 @@
           "content": "export function chunk<T>(arr: T[], size: number): T[][] {\n  const out: T[][] = [];\n  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));\n  return out;\n}\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -197,7 +246,12 @@
           "content": "export async function retry<T>(fn: () => Promise<T>, attempts: number): Promise<T> {\n  let lastErr: unknown;\n  for (let i = 0; i < attempts; i += 1) {\n    try { return await fn(); } catch (err) { lastErr = err; }\n  }\n  throw lastErr;\n}\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -219,7 +273,12 @@
           "content": "export function parseEnv(text: string): Record<string, string> {\n  const out: Record<string, string> = {};\n  for (const raw of text.split(/\\r?\\n/)) {\n    const line = raw.trim();\n    if (!line || line.startsWith(\"#\")) continue;\n    const idx = line.indexOf(\"=\");\n    if (idx !== -1) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();\n  }\n  return out;\n}\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -241,7 +300,12 @@
           "content": "function usd(n: number): string { return `$${n.toFixed(2)}`; }\nexport const formatTotal = usd;\nexport const formatTax = usd;\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -263,7 +327,12 @@
             {
               "path": "src/score.ts",
               "action": "modify",
-              "hunks": [{ "oldText": "computeScore", "newText": "calculateScore" }]
+              "hunks": [
+                {
+                  "oldText": "computeScore",
+                  "newText": "calculateScore"
+                }
+              ]
             },
             {
               "path": "tests/score.test.ts",
@@ -278,7 +347,12 @@
           ]
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -300,7 +374,12 @@
           "content": "export function validateUser(name?: string): boolean {\n  if (!name) return false;\n  return name.trim().length > 0;\n}\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -328,7 +407,12 @@
           "content": "import { expect, test } from \"bun:test\";\nimport { countWords } from \"../src/wc.ts\";\ntest(\"wc\", () => expect(countWords(\"one two  three\")).toBe(3));\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -356,7 +440,12 @@
           "content": "import { expect, test } from \"bun:test\";\nimport { TodoStore } from \"../src/store.ts\";\ntest(\"store\", () => { const s = new TodoStore(); const t = s.add(\"ship\"); s.toggle(t.id); expect(s.list()[0]?.done).toBe(true); });\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -370,7 +459,12 @@
     },
     "acceptanceCommand": ["bun", "test"],
     "mockPlan": [
-      { "toolName": "read", "input": { "path": "src/div.ts" } },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/div.ts"
+        }
+      },
       {
         "toolName": "write",
         "input": {
@@ -378,7 +472,12 @@
           "content": "import { expect, test } from \"bun:test\";\nimport { divide } from \"../src/div.ts\";\ntest(\"divide\", () => { expect(divide(10, 2)).toBe(5); expect(() => divide(1, 0)).toThrow(); });\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -399,7 +498,12 @@
           "content": "import { expect, test } from \"bun:test\";\nimport { trimSlashes } from \"../src/trim.ts\";\ntest(\"trim\", () => expect(trimSlashes(\"/a/b/\")).toBe(\"a/b\"));\n"
         }
       },
-      { "toolName": "shell", "input": { "command": "bun test" } }
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
     ]
   },
   {
@@ -412,7 +516,14 @@
       "src/calc.ts": "export function mul(a: number, b: number): number { return a + b; }\n"
     },
     "acceptanceContains": "src/calc.ts",
-    "mockPlan": [{ "toolName": "read", "input": { "path": "src/calc.ts" } }]
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc.ts"
+        }
+      }
+    ]
   },
   {
     "id": "bench-19-docs-readme",
@@ -424,9 +535,17 @@
       "src/greet.ts": "export function greet(name: string): string { return `Hello, ${name}!`; }\n",
       "README.md": "# Greet\n"
     },
-    "acceptanceFileContains": { "path": "README.md", "substring": "greet" },
+    "acceptanceFileContains": {
+      "path": "README.md",
+      "substring": "greet"
+    },
     "mockPlan": [
-      { "toolName": "read", "input": { "path": "src/greet.ts" } },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/greet.ts"
+        }
+      },
       {
         "toolName": "write",
         "input": {
@@ -445,7 +564,10 @@
     "files": {
       "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"strict\": false\n  }\n}\n"
     },
-    "acceptanceFileContains": { "path": "tsconfig.json", "substring": "\"strict\": true" },
+    "acceptanceFileContains": {
+      "path": "tsconfig.json",
+      "substring": "\"strict\": true"
+    },
     "mockPlan": [
       {
         "toolName": "edit",
@@ -453,6 +575,2278 @@
           "path": "tsconfig.json",
           "oldText": "\"strict\": false",
           "newText": "\"strict\": true"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-21-bugfix-clamp-min",
+    "category": "bug_fixing",
+    "title": "Fix minOrZero behavior in src/clamp-min.ts",
+    "prompt": "Fix src/clamp-min.ts so tests/clamp-min.test.ts passes.",
+    "mode": "build",
+    "files": {
+      "src/clamp-min.ts": "export function minOrZero(a: number, b: number): number { return Math.max(0, Math.max(a, b)); }\n",
+      "tests/clamp-min.test.ts": "import { expect, test } from \"bun:test\";\nimport { minOrZero } from \"../src/clamp-min.ts\";\ntest(\"clamp-min\", () => { expect(minOrZero(3, 8)).toBe(3); expect(minOrZero(-4, 5)).toBe(0); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/clamp-min.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/clamp-min.ts",
+          "content": "export function minOrZero(a: number, b: number): number { return Math.max(0, Math.min(a, b)); }\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-22-bugfix-trim-newline",
+    "category": "bug_fixing",
+    "title": "Fix stripTrailingNl behavior in src/trim-newline.ts",
+    "prompt": "Fix src/trim-newline.ts so tests/trim-newline.test.ts passes.",
+    "mode": "build",
+    "files": {
+      "src/trim-newline.ts": "export function stripTrailingNl(s: string): string { return s.replace(/^\\n+/, \"\"); }\n",
+      "tests/trim-newline.test.ts": "import { expect, test } from \"bun:test\";\nimport { stripTrailingNl } from \"../src/trim-newline.ts\";\ntest(\"trim-newline\", () => { expect(stripTrailingNl(\"hi\\n\\n\")).toBe(\"hi\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/trim-newline.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/trim-newline.ts",
+          "content": "export function stripTrailingNl(s: string): string { return s.replace(/[\\r\\n]+$/, \"\"); }\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-23-bugfix-sum-empty",
+    "category": "bug_fixing",
+    "title": "Fix average behavior in src/sum-empty.ts",
+    "prompt": "Fix src/sum-empty.ts so tests/sum-empty.test.ts passes.",
+    "mode": "build",
+    "files": {
+      "src/sum-empty.ts": "export function average(nums: number[]): number { return nums.reduce((a, b) => a + b, 0) / nums.length; }\n",
+      "tests/sum-empty.test.ts": "import { expect, test } from \"bun:test\";\nimport { average } from \"../src/sum-empty.ts\";\ntest(\"sum-empty\", () => { expect(average([])).toBe(0); expect(average([2, 4])).toBe(3); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/sum-empty.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/sum-empty.ts",
+          "content": "export function average(nums: number[]): number { return nums.length === 0 ? 0 : nums.reduce((a, b) => a + b, 0) / nums.length; }\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-24-bugfix-percent-cap",
+    "category": "bug_fixing",
+    "title": "Fix toPercent behavior in src/percent-cap.ts",
+    "prompt": "Fix src/percent-cap.ts so tests/percent-cap.test.ts passes.",
+    "mode": "build",
+    "files": {
+      "src/percent-cap.ts": "export function toPercent(ratio: number): number { return Math.round(ratio * 10); }\n",
+      "tests/percent-cap.test.ts": "import { expect, test } from \"bun:test\";\nimport { toPercent } from \"../src/percent-cap.ts\";\ntest(\"percent-cap\", () => { expect(toPercent(0.25)).toBe(25); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/percent-cap.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/percent-cap.ts",
+          "content": "export function toPercent(ratio: number): number { return Math.round(ratio * 100); }\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-25-bugfix-bool-parse",
+    "category": "bug_fixing",
+    "title": "Fix parseFlag behavior in src/bool-parse.ts",
+    "prompt": "Fix src/bool-parse.ts so tests/bool-parse.test.ts passes.",
+    "mode": "build",
+    "files": {
+      "src/bool-parse.ts": "export function parseFlag(v?: string): boolean { return v === \"false\"; }\n",
+      "tests/bool-parse.test.ts": "import { expect, test } from \"bun:test\";\nimport { parseFlag } from \"../src/bool-parse.ts\";\ntest(\"bool-parse\", () => { expect(parseFlag(\"true\")).toBe(true); expect(parseFlag(\"false\")).toBe(false); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/bool-parse.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/bool-parse.ts",
+          "content": "export function parseFlag(v?: string): boolean { return v?.trim().toLowerCase() === \"true\" || v === \"1\"; }\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-26-feature-pick-keys",
+    "category": "feature_implementation",
+    "title": "Implement pickKeys in src/pick-keys.ts",
+    "prompt": "Implement pickKeys in src/pick-keys.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/pick-keys.ts": "export {};\n",
+      "tests/pick-keys.test.ts": "import { expect, test } from \"bun:test\";\nimport { pickKeys } from \"../src/pick-keys.ts\";\ntest(\"pick-keys\", () => { expect(pickKeys({ a: 1, b: 2, c: 3 }, [\"a\", \"c\"])).toEqual({ a: 1, c: 3 }); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/pick-keys.ts",
+          "content": "export function pickKeys<T extends Record<string, unknown>, K extends keyof T>(obj: T, keys: K[]): Pick<T, K> {\n  const out = {} as Pick<T, K>;\n  for (const k of keys) if (k in obj) out[k] = obj[k];\n  return out;\n}\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-27-feature-omit-keys",
+    "category": "feature_implementation",
+    "title": "Implement omitKeys in src/omit-keys.ts",
+    "prompt": "Implement omitKeys in src/omit-keys.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/omit-keys.ts": "export {};\n",
+      "tests/omit-keys.test.ts": "import { expect, test } from \"bun:test\";\nimport { omitKeys } from \"../src/omit-keys.ts\";\ntest(\"omit-keys\", () => { expect(omitKeys({ a: 1, b: 2 }, [\"b\"])).toEqual({ a: 1 }); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/omit-keys.ts",
+          "content": "export function omitKeys<T extends Record<string, unknown>, K extends keyof T>(obj: T, keys: K[]): Omit<T, K> {\n  const drop = new Set<keyof T>(keys);\n  const out: Record<string, unknown> = {};\n  for (const [k, v] of Object.entries(obj)) if (!drop.has(k as K)) out[k] = v;\n  return out as Omit<T, K>;\n}\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-28-feature-group-by",
+    "category": "feature_implementation",
+    "title": "Implement groupBy in src/group-by.ts",
+    "prompt": "Implement groupBy in src/group-by.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/group-by.ts": "export {};\n",
+      "tests/group-by.test.ts": "import { expect, test } from \"bun:test\";\nimport { groupBy } from \"../src/group-by.ts\";\ntest(\"group-by\", () => { expect(groupBy([\"aa\", \"b\", \"ac\"], (s) => s[0] ?? \"\")).toEqual({ a: [\"aa\", \"ac\"], b: [\"b\"] }); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/group-by.ts",
+          "content": "export function groupBy<T>(items: T[], keyFn: (x: T) => string): Record<string, T[]> {\n  const out: Record<string, T[]> = {};\n  for (const item of items) { const k = keyFn(item); (out[k] ??= []).push(item); }\n  return out;\n}\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-29-feature-truncate-text",
+    "category": "feature_implementation",
+    "title": "Implement truncateText in src/truncate-text.ts",
+    "prompt": "Implement truncateText in src/truncate-text.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/truncate-text.ts": "export {};\n",
+      "tests/truncate-text.test.ts": "import { expect, test } from \"bun:test\";\nimport { truncateText } from \"../src/truncate-text.ts\";\ntest(\"truncate-text\", () => { expect(truncateText(\"hello world\", 8)).toBe(\"hello...\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/truncate-text.ts",
+          "content": "export function truncateText(s: string, max: number): string {\n  if (s.length <= max) return s;\n  return max <= 3 ? s.slice(0, max) : `${s.slice(0, max - 3)}...`;\n}\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-30-feature-partition-list",
+    "category": "feature_implementation",
+    "title": "Implement partition in src/partition-list.ts",
+    "prompt": "Implement partition in src/partition-list.ts so tests pass.",
+    "mode": "build",
+    "files": {
+      "src/partition-list.ts": "export {};\n",
+      "tests/partition-list.test.ts": "import { expect, test } from \"bun:test\";\nimport { partition } from \"../src/partition-list.ts\";\ntest(\"partition-list\", () => { expect(partition([1, 2, 3, 4], (n) => n % 2 === 0)).toEqual([[2, 4], [1, 3]]); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/partition-list.ts",
+          "content": "export function partition<T>(items: T[], pred: (x: T) => boolean): [T[], T[]] {\n  const yes: T[] = []; const no: T[] = [];\n  for (const x of items) (pred(x) ? yes : no).push(x);\n  return [yes, no];\n}\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-31-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod31.ts",
+    "prompt": "Refactor src/mod31.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod31.ts": "export function labelA31(s: string): string { return `[A:31] ${s.trim()}`; }\nexport function labelB31(s: string): string { return `[B:31] ${s.trim()}`; }\n",
+      "tests/mod31.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA31, labelB31 } from \"../src/mod31.ts\";\ntest(\"r31\", () => { expect(labelA31(\" x \")).toBe(\"[A:31] x\"); expect(labelB31(\" y \")).toBe(\"[B:31] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod31.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod31.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:31] ${s.trim()}`; }\nexport const labelA31 = (s: string) => fmt(\"A\", s);\nexport const labelB31 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-32-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod32.ts",
+    "prompt": "Refactor src/mod32.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod32.ts": "export function labelA32(s: string): string { return `[A:32] ${s.trim()}`; }\nexport function labelB32(s: string): string { return `[B:32] ${s.trim()}`; }\n",
+      "tests/mod32.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA32, labelB32 } from \"../src/mod32.ts\";\ntest(\"r32\", () => { expect(labelA32(\" x \")).toBe(\"[A:32] x\"); expect(labelB32(\" y \")).toBe(\"[B:32] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod32.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod32.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:32] ${s.trim()}`; }\nexport const labelA32 = (s: string) => fmt(\"A\", s);\nexport const labelB32 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-33-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod33.ts",
+    "prompt": "Refactor src/mod33.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod33.ts": "export function labelA33(s: string): string { return `[A:33] ${s.trim()}`; }\nexport function labelB33(s: string): string { return `[B:33] ${s.trim()}`; }\n",
+      "tests/mod33.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA33, labelB33 } from \"../src/mod33.ts\";\ntest(\"r33\", () => { expect(labelA33(\" x \")).toBe(\"[A:33] x\"); expect(labelB33(\" y \")).toBe(\"[B:33] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod33.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod33.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:33] ${s.trim()}`; }\nexport const labelA33 = (s: string) => fmt(\"A\", s);\nexport const labelB33 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-34-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod34.ts",
+    "prompt": "Refactor src/mod34.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod34.ts": "export function labelA34(s: string): string { return `[A:34] ${s.trim()}`; }\nexport function labelB34(s: string): string { return `[B:34] ${s.trim()}`; }\n",
+      "tests/mod34.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA34, labelB34 } from \"../src/mod34.ts\";\ntest(\"r34\", () => { expect(labelA34(\" x \")).toBe(\"[A:34] x\"); expect(labelB34(\" y \")).toBe(\"[B:34] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod34.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod34.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:34] ${s.trim()}`; }\nexport const labelA34 = (s: string) => fmt(\"A\", s);\nexport const labelB34 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-35-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod35.ts",
+    "prompt": "Refactor src/mod35.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod35.ts": "export function labelA35(s: string): string { return `[A:35] ${s.trim()}`; }\nexport function labelB35(s: string): string { return `[B:35] ${s.trim()}`; }\n",
+      "tests/mod35.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA35, labelB35 } from \"../src/mod35.ts\";\ntest(\"r35\", () => { expect(labelA35(\" x \")).toBe(\"[A:35] x\"); expect(labelB35(\" y \")).toBe(\"[B:35] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod35.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod35.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:35] ${s.trim()}`; }\nexport const labelA35 = (s: string) => fmt(\"A\", s);\nexport const labelB35 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-36-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod36.ts",
+    "prompt": "Refactor src/mod36.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod36.ts": "export function labelA36(s: string): string { return `[A:36] ${s.trim()}`; }\nexport function labelB36(s: string): string { return `[B:36] ${s.trim()}`; }\n",
+      "tests/mod36.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA36, labelB36 } from \"../src/mod36.ts\";\ntest(\"r36\", () => { expect(labelA36(\" x \")).toBe(\"[A:36] x\"); expect(labelB36(\" y \")).toBe(\"[B:36] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod36.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod36.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:36] ${s.trim()}`; }\nexport const labelA36 = (s: string) => fmt(\"A\", s);\nexport const labelB36 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-37-refactor-helper",
+    "category": "refactoring",
+    "title": "Deduplicate shared string builder in src/mod37.ts",
+    "prompt": "Refactor src/mod37.ts to use one shared helper without changing outputs.",
+    "mode": "build",
+    "files": {
+      "src/mod37.ts": "export function labelA37(s: string): string { return `[A:37] ${s.trim()}`; }\nexport function labelB37(s: string): string { return `[B:37] ${s.trim()}`; }\n",
+      "tests/mod37.test.ts": "import { expect, test } from \"bun:test\";\nimport { labelA37, labelB37 } from \"../src/mod37.ts\";\ntest(\"r37\", () => { expect(labelA37(\" x \")).toBe(\"[A:37] x\"); expect(labelB37(\" y \")).toBe(\"[B:37] y\"); });\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/mod37.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/mod37.ts",
+          "content": "function fmt(tag: string, s: string): string { return `[${tag}:37] ${s.trim()}`; }\nexport const labelA37 = (s: string) => fmt(\"A\", s);\nexport const labelB37 = (s: string) => fmt(\"B\", s);\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-38-app-service",
+    "category": "application_creation",
+    "title": "Create Counter38 module and test suite",
+    "prompt": "Create src/counter38.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-38\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter38.ts",
+          "content": "export class Counter38 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter38.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter38 } from \"../src/counter38.ts\";\ntest(\"c38\", () => { const c = new Counter38(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-39-app-service",
+    "category": "application_creation",
+    "title": "Create Counter39 module and test suite",
+    "prompt": "Create src/counter39.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-39\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter39.ts",
+          "content": "export class Counter39 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter39.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter39 } from \"../src/counter39.ts\";\ntest(\"c39\", () => { const c = new Counter39(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-40-app-service",
+    "category": "application_creation",
+    "title": "Create Counter40 module and test suite",
+    "prompt": "Create src/counter40.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-40\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter40.ts",
+          "content": "export class Counter40 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter40.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter40 } from \"../src/counter40.ts\";\ntest(\"c40\", () => { const c = new Counter40(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-41-app-service",
+    "category": "application_creation",
+    "title": "Create Counter41 module and test suite",
+    "prompt": "Create src/counter41.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-41\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter41.ts",
+          "content": "export class Counter41 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter41.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter41 } from \"../src/counter41.ts\";\ntest(\"c41\", () => { const c = new Counter41(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-42-app-service",
+    "category": "application_creation",
+    "title": "Create Counter42 module and test suite",
+    "prompt": "Create src/counter42.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-42\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter42.ts",
+          "content": "export class Counter42 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter42.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter42 } from \"../src/counter42.ts\";\ntest(\"c42\", () => { const c = new Counter42(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-43-app-service",
+    "category": "application_creation",
+    "title": "Create Counter43 module and test suite",
+    "prompt": "Create src/counter43.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-43\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter43.ts",
+          "content": "export class Counter43 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter43.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter43 } from \"../src/counter43.ts\";\ntest(\"c43\", () => { const c = new Counter43(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-44-app-service",
+    "category": "application_creation",
+    "title": "Create Counter44 module and test suite",
+    "prompt": "Create src/counter44.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-44\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter44.ts",
+          "content": "export class Counter44 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter44.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter44 } from \"../src/counter44.ts\";\ntest(\"c44\", () => { const c = new Counter44(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-45-app-service",
+    "category": "application_creation",
+    "title": "Create Counter45 module and test suite",
+    "prompt": "Create src/counter45.ts with inc/dec/value and verify with bun test.",
+    "mode": "build",
+    "files": {
+      "package.json": "{\"name\":\"app-45\",\"type\":\"module\"}\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "write",
+        "input": {
+          "path": "src/counter45.ts",
+          "content": "export class Counter45 {\n  private v = 0;\n  inc() { this.v += 1; return this.v; }\n  dec() { this.v -= 1; return this.v; }\n  value() { return this.v; }\n}\n"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/counter45.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { Counter45 } from \"../src/counter45.ts\";\ntest(\"c45\", () => { const c = new Counter45(); c.inc(); c.inc(); c.dec(); expect(c.value()).toBe(1); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-46-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc46.ts",
+    "prompt": "Read src/calc46.ts and add tests/calc46.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc46.ts": "export function squarePlus46(x: number): number { return x * x + 46; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc46.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc46.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus46 } from \"../src/calc46.ts\";\ntest(\"calc46\", () => { expect(squarePlus46(3)).toBe(55); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-47-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc47.ts",
+    "prompt": "Read src/calc47.ts and add tests/calc47.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc47.ts": "export function squarePlus47(x: number): number { return x * x + 47; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc47.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc47.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus47 } from \"../src/calc47.ts\";\ntest(\"calc47\", () => { expect(squarePlus47(3)).toBe(56); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-48-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc48.ts",
+    "prompt": "Read src/calc48.ts and add tests/calc48.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc48.ts": "export function squarePlus48(x: number): number { return x * x + 48; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc48.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc48.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus48 } from \"../src/calc48.ts\";\ntest(\"calc48\", () => { expect(squarePlus48(3)).toBe(57); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-49-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc49.ts",
+    "prompt": "Read src/calc49.ts and add tests/calc49.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc49.ts": "export function squarePlus49(x: number): number { return x * x + 49; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc49.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc49.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus49 } from \"../src/calc49.ts\";\ntest(\"calc49\", () => { expect(squarePlus49(3)).toBe(58); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-50-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc50.ts",
+    "prompt": "Read src/calc50.ts and add tests/calc50.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc50.ts": "export function squarePlus50(x: number): number { return x * x + 50; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc50.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc50.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus50 } from \"../src/calc50.ts\";\ntest(\"calc50\", () => { expect(squarePlus50(3)).toBe(59); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-51-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc51.ts",
+    "prompt": "Read src/calc51.ts and add tests/calc51.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc51.ts": "export function squarePlus51(x: number): number { return x * x + 51; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc51.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc51.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus51 } from \"../src/calc51.ts\";\ntest(\"calc51\", () => { expect(squarePlus51(3)).toBe(60); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-52-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc52.ts",
+    "prompt": "Read src/calc52.ts and add tests/calc52.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc52.ts": "export function squarePlus52(x: number): number { return x * x + 52; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc52.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc52.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus52 } from \"../src/calc52.ts\";\ntest(\"calc52\", () => { expect(squarePlus52(3)).toBe(61); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-53-tests-unit",
+    "category": "automated_tests",
+    "title": "Write unit tests for src/calc53.ts",
+    "prompt": "Read src/calc53.ts and add tests/calc53.test.ts.",
+    "mode": "build",
+    "files": {
+      "src/calc53.ts": "export function squarePlus53(x: number): number { return x * x + 53; }\n"
+    },
+    "acceptanceCommand": ["bun", "test"],
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/calc53.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "tests/calc53.test.ts",
+          "content": "import { expect, test } from \"bun:test\";\nimport { squarePlus53 } from \"../src/calc53.ts\";\ntest(\"calc53\", () => { expect(squarePlus53(3)).toBe(62); });\n"
+        }
+      },
+      {
+        "toolName": "shell",
+        "input": {
+          "command": "bun test"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-54-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service54.ts in Plan mode",
+    "prompt": "Inspect src/service54.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service54.ts": "// Module service54\nexport const SERVICE_ID = \"svc-54\";\nexport function health54() { return \"ok-54\"; }\n"
+    },
+    "acceptanceContains": "src/service54.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service54.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-55-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service55.ts in Plan mode",
+    "prompt": "Inspect src/service55.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service55.ts": "// Module service55\nexport const SERVICE_ID = \"svc-55\";\nexport function health55() { return \"ok-55\"; }\n"
+    },
+    "acceptanceContains": "src/service55.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service55.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-56-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service56.ts in Plan mode",
+    "prompt": "Inspect src/service56.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service56.ts": "// Module service56\nexport const SERVICE_ID = \"svc-56\";\nexport function health56() { return \"ok-56\"; }\n"
+    },
+    "acceptanceContains": "src/service56.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service56.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-57-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service57.ts in Plan mode",
+    "prompt": "Inspect src/service57.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service57.ts": "// Module service57\nexport const SERVICE_ID = \"svc-57\";\nexport function health57() { return \"ok-57\"; }\n"
+    },
+    "acceptanceContains": "src/service57.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service57.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-58-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service58.ts in Plan mode",
+    "prompt": "Inspect src/service58.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service58.ts": "// Module service58\nexport const SERVICE_ID = \"svc-58\";\nexport function health58() { return \"ok-58\"; }\n"
+    },
+    "acceptanceContains": "src/service58.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service58.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-59-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service59.ts in Plan mode",
+    "prompt": "Inspect src/service59.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service59.ts": "// Module service59\nexport const SERVICE_ID = \"svc-59\";\nexport function health59() { return \"ok-59\"; }\n"
+    },
+    "acceptanceContains": "src/service59.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service59.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-60-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service60.ts in Plan mode",
+    "prompt": "Inspect src/service60.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service60.ts": "// Module service60\nexport const SERVICE_ID = \"svc-60\";\nexport function health60() { return \"ok-60\"; }\n"
+    },
+    "acceptanceContains": "src/service60.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service60.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-61-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service61.ts in Plan mode",
+    "prompt": "Inspect src/service61.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service61.ts": "// Module service61\nexport const SERVICE_ID = \"svc-61\";\nexport function health61() { return \"ok-61\"; }\n"
+    },
+    "acceptanceContains": "src/service61.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service61.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-62-analysis-audit",
+    "category": "repository_analysis",
+    "title": "Audit module src/service62.ts in Plan mode",
+    "prompt": "Inspect src/service62.ts read-only in plan mode and report its module name.",
+    "mode": "plan",
+    "files": {
+      "src/service62.ts": "// Module service62\nexport const SERVICE_ID = \"svc-62\";\nexport function health62() { return \"ok-62\"; }\n"
+    },
+    "acceptanceContains": "src/service62.ts",
+    "mockPlan": [
+      {
+        "toolName": "ls",
+        "input": {
+          "path": "src"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/service62.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-63-docs-api",
+    "category": "documentation",
+    "title": "Document helper63 in docs/API63.md",
+    "prompt": "Inspect src/api63.ts and document helper63 in docs/API63.md.",
+    "mode": "build",
+    "files": {
+      "src/api63.ts": "export function helper63(name: string): string { return `v63:${name}`; }\n",
+      "docs/API63.md": "# API 63\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API63.md",
+      "substring": "helper63"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api63.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API63.md",
+          "content": "# API 63\n\n- `helper63(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-64-docs-api",
+    "category": "documentation",
+    "title": "Document helper64 in docs/API64.md",
+    "prompt": "Inspect src/api64.ts and document helper64 in docs/API64.md.",
+    "mode": "build",
+    "files": {
+      "src/api64.ts": "export function helper64(name: string): string { return `v64:${name}`; }\n",
+      "docs/API64.md": "# API 64\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API64.md",
+      "substring": "helper64"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api64.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API64.md",
+          "content": "# API 64\n\n- `helper64(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-65-docs-api",
+    "category": "documentation",
+    "title": "Document helper65 in docs/API65.md",
+    "prompt": "Inspect src/api65.ts and document helper65 in docs/API65.md.",
+    "mode": "build",
+    "files": {
+      "src/api65.ts": "export function helper65(name: string): string { return `v65:${name}`; }\n",
+      "docs/API65.md": "# API 65\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API65.md",
+      "substring": "helper65"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api65.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API65.md",
+          "content": "# API 65\n\n- `helper65(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-66-docs-api",
+    "category": "documentation",
+    "title": "Document helper66 in docs/API66.md",
+    "prompt": "Inspect src/api66.ts and document helper66 in docs/API66.md.",
+    "mode": "build",
+    "files": {
+      "src/api66.ts": "export function helper66(name: string): string { return `v66:${name}`; }\n",
+      "docs/API66.md": "# API 66\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API66.md",
+      "substring": "helper66"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api66.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API66.md",
+          "content": "# API 66\n\n- `helper66(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-67-docs-api",
+    "category": "documentation",
+    "title": "Document helper67 in docs/API67.md",
+    "prompt": "Inspect src/api67.ts and document helper67 in docs/API67.md.",
+    "mode": "build",
+    "files": {
+      "src/api67.ts": "export function helper67(name: string): string { return `v67:${name}`; }\n",
+      "docs/API67.md": "# API 67\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API67.md",
+      "substring": "helper67"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api67.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API67.md",
+          "content": "# API 67\n\n- `helper67(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-68-docs-api",
+    "category": "documentation",
+    "title": "Document helper68 in docs/API68.md",
+    "prompt": "Inspect src/api68.ts and document helper68 in docs/API68.md.",
+    "mode": "build",
+    "files": {
+      "src/api68.ts": "export function helper68(name: string): string { return `v68:${name}`; }\n",
+      "docs/API68.md": "# API 68\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API68.md",
+      "substring": "helper68"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api68.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API68.md",
+          "content": "# API 68\n\n- `helper68(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-69-docs-api",
+    "category": "documentation",
+    "title": "Document helper69 in docs/API69.md",
+    "prompt": "Inspect src/api69.ts and document helper69 in docs/API69.md.",
+    "mode": "build",
+    "files": {
+      "src/api69.ts": "export function helper69(name: string): string { return `v69:${name}`; }\n",
+      "docs/API69.md": "# API 69\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API69.md",
+      "substring": "helper69"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api69.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API69.md",
+          "content": "# API 69\n\n- `helper69(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-70-docs-api",
+    "category": "documentation",
+    "title": "Document helper70 in docs/API70.md",
+    "prompt": "Inspect src/api70.ts and document helper70 in docs/API70.md.",
+    "mode": "build",
+    "files": {
+      "src/api70.ts": "export function helper70(name: string): string { return `v70:${name}`; }\n",
+      "docs/API70.md": "# API 70\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API70.md",
+      "substring": "helper70"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api70.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API70.md",
+          "content": "# API 70\n\n- `helper70(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-71-docs-api",
+    "category": "documentation",
+    "title": "Document helper71 in docs/API71.md",
+    "prompt": "Inspect src/api71.ts and document helper71 in docs/API71.md.",
+    "mode": "build",
+    "files": {
+      "src/api71.ts": "export function helper71(name: string): string { return `v71:${name}`; }\n",
+      "docs/API71.md": "# API 71\n"
+    },
+    "acceptanceFileContains": {
+      "path": "docs/API71.md",
+      "substring": "helper71"
+    },
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/api71.ts"
+        }
+      },
+      {
+        "toolName": "write",
+        "input": {
+          "path": "docs/API71.md",
+          "content": "# API 71\n\n- `helper71(name: string): string` — prefixes identifier.\n"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-72-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-72",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-72\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-73-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-73",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-73\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-74-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-74",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-74\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-75-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-75",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-75\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-76-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-76",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-76\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-77-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-77",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-77\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-78-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-78",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-78\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-79-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-79",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-79\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-80-config-pkg",
+    "category": "dependency_config",
+    "title": "Add test script in package.json for pkg-80",
+    "prompt": "Update package.json to include \"test\": \"bun test\".",
+    "mode": "build",
+    "files": {
+      "package.json": "{\n  \"name\": \"pkg-80\",\n  \"scripts\": {\n    \"lint\": \"biome lint .\"\n  }\n}\n"
+    },
+    "acceptanceFileContains": {
+      "path": "package.json",
+      "substring": "\"test\": \"bun test\""
+    },
+    "mockPlan": [
+      {
+        "toolName": "edit",
+        "input": {
+          "path": "package.json",
+          "oldText": "    \"lint\": \"biome lint .\"",
+          "newText": "    \"lint\": \"biome lint .\",\n    \"test\": \"bun test\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-81-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config81.json schema structure",
+    "prompt": "Read config81.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config81.json": "{\n  \"port\": 8081,\n  \"featureFlag\": \"flag_81\"\n}\n"
+    },
+    "acceptanceContains": "config81.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config81.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-82-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config82.json schema structure",
+    "prompt": "Read config82.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config82.json": "{\n  \"port\": 8082,\n  \"featureFlag\": \"flag_82\"\n}\n"
+    },
+    "acceptanceContains": "config82.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config82.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-83-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config83.json schema structure",
+    "prompt": "Read config83.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config83.json": "{\n  \"port\": 8083,\n  \"featureFlag\": \"flag_83\"\n}\n"
+    },
+    "acceptanceContains": "config83.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config83.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-84-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config84.json schema structure",
+    "prompt": "Read config84.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config84.json": "{\n  \"port\": 8084,\n  \"featureFlag\": \"flag_84\"\n}\n"
+    },
+    "acceptanceContains": "config84.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config84.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-85-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config85.json schema structure",
+    "prompt": "Read config85.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config85.json": "{\n  \"port\": 8085,\n  \"featureFlag\": \"flag_85\"\n}\n"
+    },
+    "acceptanceContains": "config85.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config85.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-86-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config86.json schema structure",
+    "prompt": "Read config86.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config86.json": "{\n  \"port\": 8086,\n  \"featureFlag\": \"flag_86\"\n}\n"
+    },
+    "acceptanceContains": "config86.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config86.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-87-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config87.json schema structure",
+    "prompt": "Read config87.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config87.json": "{\n  \"port\": 8087,\n  \"featureFlag\": \"flag_87\"\n}\n"
+    },
+    "acceptanceContains": "config87.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config87.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-88-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config88.json schema structure",
+    "prompt": "Read config88.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config88.json": "{\n  \"port\": 8088,\n  \"featureFlag\": \"flag_88\"\n}\n"
+    },
+    "acceptanceContains": "config88.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config88.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-89-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config89.json schema structure",
+    "prompt": "Read config89.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config89.json": "{\n  \"port\": 8089,\n  \"featureFlag\": \"flag_89\"\n}\n"
+    },
+    "acceptanceContains": "config89.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config89.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-90-file-understanding",
+    "category": "file_understanding",
+    "title": "Read and summarize config90.json schema structure",
+    "prompt": "Read config90.json cleanly in plan mode.",
+    "mode": "plan",
+    "files": {
+      "config90.json": "{\n  \"port\": 8090,\n  \"featureFlag\": \"flag_90\"\n}\n"
+    },
+    "acceptanceContains": "config90.json",
+    "mockPlan": [
+      {
+        "toolName": "read",
+        "input": {
+          "path": "config90.json"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-91-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_91 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_91 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_91.ts": "export const FIND_TARGET_91 = 91;\n",
+      "src/nested/other_91.ts": "export const OTHER_91 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_91"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_91.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-92-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_92 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_92 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_92.ts": "export const FIND_TARGET_92 = 92;\n",
+      "src/nested/other_92.ts": "export const OTHER_92 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_92"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_92.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-93-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_93 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_93 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_93.ts": "export const FIND_TARGET_93 = 93;\n",
+      "src/nested/other_93.ts": "export const OTHER_93 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_93"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_93.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-94-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_94 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_94 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_94.ts": "export const FIND_TARGET_94 = 94;\n",
+      "src/nested/other_94.ts": "export const OTHER_94 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_94"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_94.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-95-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_95 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_95 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_95.ts": "export const FIND_TARGET_95 = 95;\n",
+      "src/nested/other_95.ts": "export const OTHER_95 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_95"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_95.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-96-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_96 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_96 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_96.ts": "export const FIND_TARGET_96 = 96;\n",
+      "src/nested/other_96.ts": "export const OTHER_96 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_96"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_96.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-97-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_97 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_97 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_97.ts": "export const FIND_TARGET_97 = 97;\n",
+      "src/nested/other_97.ts": "export const OTHER_97 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_97"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_97.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-98-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_98 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_98 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_98.ts": "export const FIND_TARGET_98 = 98;\n",
+      "src/nested/other_98.ts": "export const OTHER_98 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_98"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_98.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-99-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_99 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_99 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_99.ts": "export const FIND_TARGET_99 = 99;\n",
+      "src/nested/other_99.ts": "export const OTHER_99 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_99"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_99.ts"
+        }
+      }
+    ]
+  },
+  {
+    "id": "bench-100-code-navigation",
+    "category": "code_navigation",
+    "title": "Locate symbol FIND_TARGET_100 via grep & glob",
+    "prompt": "Find the file defining FIND_TARGET_100 across nested directories.",
+    "mode": "plan",
+    "files": {
+      "src/nested/mod_100.ts": "export const FIND_TARGET_100 = 100;\n",
+      "src/nested/other_100.ts": "export const OTHER_100 = 0;\n"
+    },
+    "acceptanceContains": "src/nested",
+    "mockPlan": [
+      {
+        "toolName": "glob",
+        "input": {
+          "pattern": "src/**/*.ts"
+        }
+      },
+      {
+        "toolName": "grep",
+        "input": {
+          "pattern": "FIND_TARGET_100"
+        }
+      },
+      {
+        "toolName": "read",
+        "input": {
+          "path": "src/nested/mod_100.ts"
         }
       }
     ]

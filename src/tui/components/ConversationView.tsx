@@ -149,7 +149,7 @@ function AssistantTurnBlock({
         : "";
 
   return (
-    <box style={{ flexDirection: "column", marginBottom: 1 }}>
+    <box style={{ flexDirection: "column", flexShrink: 0, marginBottom: 1 }}>
       <text>
         <span style={{ fg: theme.brand.accent }}>{glyphs.assistant} </span>
         <strong style={{ fg: theme.text.primary }}>ALHACKER</strong>
@@ -231,6 +231,7 @@ function AssistantTurnBlock({
 
       {turn.text.length > 0 && (
         <MarkdownText
+          idPrefix={turn.id}
           text={turn.text}
           cursorSuffix={isRunning ? glyphs.cursor : ""}
           theme={theme}
@@ -283,11 +284,11 @@ export function ConversationView({
     : (glyphs.runningFrames[spinnerFrame % glyphs.runningFrames.length] ?? glyphs.runningStatic);
 
   return (
-    <box style={{ flexDirection: "column", width: "100%" }}>
+    <box style={{ flexDirection: "column", width: "100%", flexShrink: 0 }}>
       {entries.map((entry) => {
         if (entry.kind === "user") {
           return (
-            <box key={entry.id} style={{ flexDirection: "column", marginBottom: 1 }}>
+            <box key={entry.id} style={{ flexDirection: "column", flexShrink: 0, marginBottom: 1 }}>
               <text style={{ fg: theme.text.secondary }}>You</text>
               <text style={{ fg: theme.text.primary }}>{entry.text}</text>
             </box>
@@ -301,7 +302,7 @@ export function ConversationView({
                 ? theme.status.warning
                 : theme.text.secondary;
           return (
-            <text key={entry.id} style={{ fg: color, marginBottom: 1 }}>
+            <text key={entry.id} style={{ fg: color, flexShrink: 0, marginBottom: 1 }}>
               {entry.text}
             </text>
           );
@@ -323,6 +324,7 @@ export function ConversationView({
         <box
           style={{
             flexDirection: "column",
+            flexShrink: 0,
             border: true,
             borderColor: theme.status.warning,
             backgroundColor: theme.bg.surface,

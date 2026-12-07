@@ -15,10 +15,10 @@ describe("Phase 5: Self-development & 20-task benchmark qualification", () => {
     }
   });
 
-  test("P5.4: 20-task deterministic coding benchmark suite passes 20/20 mechanics & acceptance checks", async () => {
+  test("P5.4: 100-task deterministic coding benchmark suite passes 100/100 mechanics & acceptance checks", async () => {
     const summary = await runBenchmarkSuite({ mode: "mock" });
-    expect(summary.total).toBe(20);
-    expect(summary.passed).toBe(20);
+    expect(summary.total).toBe(100);
+    expect(summary.passed).toBe(100);
     expect(summary.failed).toBe(0);
   });
 

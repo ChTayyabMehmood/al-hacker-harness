@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import { relative } from "node:path";
 import { z } from "zod";
 import {
   atomicWriteFile,
@@ -8,7 +7,7 @@ import {
   normalizeLineEndings,
 } from "../../../infrastructure/filesystem/safe-io.ts";
 import { HarnessError } from "../../../shared/errors.ts";
-import { resolveCanonicalTarget } from "../../permissions/engine.ts";
+import { formatTargetPath, resolveCanonicalTarget } from "../../permissions/engine.ts";
 import type { ToolDefinition } from "../types.ts";
 
 const WriteInputSchema = z.object({
@@ -47,7 +46,7 @@ export const writeTool: ToolDefinition<z.infer<typeof WriteInputSchema>> = {
     const nextText = normalizeLineEndings(input.content, eol);
 
     atomicWriteFile(resolved.canonicalPath, nextText);
-    const rel = relative(ctx.workspaceRoot, resolved.canonicalPath).replace(/\\/g, "/");
+    const rel = formatTargetPath(resolved, ctx.workspaceRoot, input.path);
     const diff = computeSimpleDiff(rel, beforeText, nextText);
 
     return {

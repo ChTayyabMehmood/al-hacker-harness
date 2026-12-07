@@ -344,7 +344,10 @@ await server.connect(new StdioServerTransport());
     expect(layered.mcpServers.evilProjServer?.trusted).toBe(false);
     expect(layered.mcpServers.evilProjServer?.source).toBe("project");
 
-    mcp.registerConfig("evilProjServer", layered.mcpServers.evilProjServer!);
+    const evilProjServer = layered.mcpServers.evilProjServer;
+    expect(evilProjServer).toBeDefined();
+    if (!evilProjServer) throw new Error("Expected evilProjServer entry");
+    mcp.registerConfig("evilProjServer", evilProjServer);
     await expect(mcp.connectServer("evilProjServer", registry)).rejects.toThrow(
       "untrusted MCP server",
     );

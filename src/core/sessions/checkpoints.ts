@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { relative } from "node:path";
 import { atomicWriteFile, isProbablyBinary } from "../../infrastructure/filesystem/safe-io.ts";
 import type {
@@ -81,6 +81,10 @@ export class CheckpointManager {
         });
         continue;
       }
+      if (!statSync(resolved.canonicalPath).isFile()) {
+        // Directories (e.g. mkdir) are not snapshotted as file byte payloads.
+        continue;
+      }
 
       const buf = readFileSync(resolved.canonicalPath);
       const binary = isProbablyBinary(buf);
@@ -119,14 +123,18 @@ export class CheckpointManager {
     const finalFiles: CheckpointFileEntry[] = [];
     for (const entry of fileMap.values()) {
       const resolved = resolveCanonicalTarget(entry.relPath, workspaceRoot);
-      const existsNow = existsSync(resolved.canonicalPath);
+      const existsRaw = existsSync(resolved.canonicalPath);
+      if (existsRaw && !statSync(resolved.canonicalPath).isFile()) {
+        // Skip directories so mkdir inside workspace never crashes checkpoint hashing.
+        continue;
+      }
       let afterSha256: string | undefined;
-      if (existsNow) {
+      if (existsRaw) {
         afterSha256 = sha256Buffer(readFileSync(resolved.canonicalPath));
       }
 
       const actuallyChanged =
-        entry.existedBefore !== existsNow ||
+        entry.existedBefore !== existsRaw ||
         (entry.beforeSha256 !== undefined && entry.beforeSha256 !== afterSha256);
       if (actuallyChanged) {
         finalFiles.push({
@@ -175,7 +183,8 @@ export class CheckpointManager {
 
     for (const file of target.files) {
       const resolved = resolveCanonicalTarget(file.relPath, target.workspaceRoot);
-      const existsNow = existsSync(resolved.canonicalPath);
+      const existsNow =
+        existsSync(resolved.canonicalPath) && statSync(resolved.canonicalPath).isFile();
       const currentSha = existsNow ? sha256Buffer(readFileSync(resolved.canonicalPath)) : undefined;
 
       let conflict = false;

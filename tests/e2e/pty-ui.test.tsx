@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
-import { HarnessRuntime, sanitizeTerminalText, ScriptedMockProvider } from "../../src/index.ts";
+import {
+  HarnessConfigSchema,
+  HarnessRuntime,
+  sanitizeTerminalText,
+  ScriptedMockProvider,
+} from "../../src/index.ts";
 import { LocalCredentialStore } from "../../src/infrastructure/credentials/store.ts";
 import { AppShell } from "../../src/tui/app.tsx";
 import { MarkdownText } from "../../src/tui/components/MarkdownText.tsx";
@@ -149,6 +154,8 @@ describe("Milestone 6 & 7: Real PTY UI, Resize, Accessibility & Markdown", () =>
       ],
     });
     expect(res.exitCode).toBe(0);
+    expect(res.output).not.toContain("Encountered two children with the same key");
+    expect(res.output).not.toContain("console-overlay");
     const plain = sanitizeTerminalText(res.output);
     expect(plain).toContain("ALHACKER");
     expect(plain).toContain("/help");
@@ -229,5 +236,119 @@ describe("Milestone 6 & 7: Real PTY UI, Resize, Accessibility & Markdown", () =>
       expect(frame).toContain("ALHACKER");
     }
     runtime.close();
+  });
+
+  test("Problem B regression: MarkdownText with adjacent inline code/bold/tables/quotes emits zero React duplicate-key errors", async () => {
+    const errorSpy = spyOn(console, "error");
+    try {
+      const theme = resolveSemanticTheme({ colorMode: "truecolor" });
+      const sample = [
+        "`leadingCode` on line 1",
+        "",
+        "`line3Start` **bold** `adjacent`**tight** *italic* [link](https://example.com)",
+        "",
+        "> quoted `snippet` line",
+        "",
+        "| Name | Value |",
+        "| --- | --- |",
+        "| `foo` | **bar** |",
+      ].join("\n");
+
+      const setup = await testRender(
+        <MarkdownText idPrefix="p0_turn" text={sample} theme={theme} />,
+        { width: 80, height: 24 },
+      );
+      await act(async () => {
+        await setup.renderOnce();
+      });
+
+      const frame = setup.captureCharFrame();
+      expect(frame).toContain("leadingCode on line 1");
+      expect(frame).toContain("line3Start bold adjacenttight italic");
+      expect(frame).toContain("quoted snippet line");
+      expect(frame).toContain("foo");
+      const dupWarnings = errorSpy.mock.calls.filter((args) =>
+        args.join(" ").includes("Encountered two children with the same key"),
+      );
+      expect(dupWarnings).toHaveLength(0);
+      setup.renderer.destroy();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  test("Problem C regression: typing into prompt while streaming fragmented Markdown preserves exact keystrokes with zero duplicate-key warnings", async () => {
+    const errorSpy = spyOn(console, "error");
+    const dir = mkdtempSync(join(tmpdir(), "alhacker-stream-type-"));
+    tempDirs.push(dir);
+
+    try {
+      const provider = new ScriptedMockProvider([
+        {
+          textChunks: [
+            "`first` ",
+            "line\n\n`line_3` ",
+            "and **bold**",
+            "`tight` ",
+            "streaming ",
+            "response text.",
+          ],
+          finishReason: "stop",
+        },
+      ]);
+      const runtime = new HarnessRuntime({
+        dbPath: ":memory:",
+        configPath: join(dir, "config.jsonc"),
+        credentials: new LocalCredentialStore({ filePath: join(dir, "creds.json"), env: {} }),
+        providers: [provider],
+        config: HarnessConfigSchema.parse({
+          provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+        }),
+      });
+      const session = runtime.createSession({ workspaceRoot: dir });
+      const setup = await testRender(
+        <AppShell
+          runtime={runtime}
+          initialSessionId={session.id}
+          workspaceRoot={dir}
+          reducedMotion={true}
+        />,
+        { width: 80, height: 24 },
+      );
+
+      await act(async () => {
+        await setup.renderOnce();
+      });
+
+      const runPromise = runtime.submitTask({
+        sessionId: session.id,
+        prompt: "stream markdown",
+      });
+
+      // Type rapidly while stream updates arrive; uncontrolled textarea must keep exact order cleanly.
+      await act(async () => {
+        for (const ch of "hello world 123") {
+          setup.mockInput.pressKey(ch);
+        }
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      await runPromise;
+      await act(async () => {
+        await setup.renderOnce();
+      });
+
+      const frame = setup.captureCharFrame();
+      expect(frame).toContain("hello world 123");
+      expect(frame).toContain("streaming response text.");
+      const dupWarnings = errorSpy.mock.calls.filter((args) =>
+        args.join(" ").includes("Encountered two children with the same key"),
+      );
+      expect(dupWarnings).toHaveLength(0);
+
+      setup.renderer.destroy();
+      runtime.close();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

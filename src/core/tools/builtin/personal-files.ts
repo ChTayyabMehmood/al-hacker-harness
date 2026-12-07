@@ -2,27 +2,28 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } fro
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { HarnessError } from "../../../shared/errors.ts";
-import { resolveCanonicalTarget } from "../../permissions/engine.ts";
+import { formatTargetPath, resolveCanonicalTarget } from "../../permissions/engine.ts";
 import type { ToolDefinition } from "../types.ts";
 
 const MkdirSchema = z.object({ path: z.string().min(1) });
 export const mkdirTool: ToolDefinition<z.infer<typeof MkdirSchema>> = {
   name: "mkdir",
   verb: "Mkdir",
-  description: "Create a directory inside the authorized workspace.",
+  description:
+    "Create a directory inside the workspace, or at an approved external path (supports ~/ paths).",
   category: "write",
   risk: "low",
   readOnly: false,
   concurrencySafe: false,
-  profiles: ["personal"],
+  profiles: ["coding", "personal"],
   inputSchema: MkdirSchema,
   describeTarget: (i) => i.path,
   resolvePath: (i) => i.path,
   async execute(input, ctx) {
     const resolved = resolveCanonicalTarget(input.path, ctx.workspaceRoot);
     mkdirSync(resolved.canonicalPath, { recursive: true });
-    const rel = relative(ctx.workspaceRoot, resolved.canonicalPath) || input.path;
-    return { summary: `created ${rel}`, outputText: `Created directory ${rel}` };
+    const display = formatTargetPath(resolved, ctx.workspaceRoot, input.path);
+    return { summary: `created ${display}`, outputText: `Created directory ${display}` };
   },
 };
 

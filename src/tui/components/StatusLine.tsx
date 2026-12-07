@@ -63,10 +63,15 @@ export function StatusLine({ state, theme, glyphs, width }: StatusLineProps): Re
         ? theme.status.warning
         : theme.text.secondary;
 
+  const barWidth = Math.max(10, width - (width >= 50 ? 4 : 0));
   return (
     <box style={{ flexDirection: "column", flexShrink: 0, width: "100%" }}>
-      <text style={{ fg: theme.bg.border }}>{"─".repeat(Math.max(10, width - 4))}</text>
-      <text style={{ fg: isActive ? theme.status.warning : ctxColor }}>{text}</text>
+      <text wrapMode="none" style={{ fg: theme.bg.border }}>
+        {"─".repeat(barWidth)}
+      </text>
+      <text wrapMode="none" style={{ fg: isActive ? theme.status.warning : ctxColor }}>
+        {text.slice(0, barWidth)}
+      </text>
     </box>
   );
 }

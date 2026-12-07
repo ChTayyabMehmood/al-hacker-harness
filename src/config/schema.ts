@@ -139,11 +139,11 @@ export const HarnessConfigSchema = z.object({
   defaults: z
     .object({
       profile: AgentProfileIdSchema.default("coding"),
-      mode: CodingModeSchema.default("plan"),
+      mode: CodingModeSchema.default("build"),
     })
     .default({
       profile: "coding",
-      mode: "plan",
+      mode: "build",
     }),
   budgets: ExecutionBudgetsSchema.default({
     maxSteps: 50,

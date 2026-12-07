@@ -1,14 +1,26 @@
-import { createCliRenderer, type KeyEvent } from "@opentui/core";
-import { createRoot, useKeyboard, useTerminalDimensions } from "@opentui/react";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type BoxRenderable,
+  createCliRenderer,
+  type InputRenderable,
+  type KeyEvent,
+  type ScrollBoxRenderable,
+  type TextareaRenderable,
+} from "@opentui/core";
+import { createRoot, useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentProfileId, ProviderProtocolConfig } from "../config/schema.ts";
 import type { RuntimeEvent } from "../core/events/types.ts";
 import type { HarnessRuntime } from "../core/runtime.ts";
+import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
+import { createLogger } from "../infrastructure/logging/logger.ts";
 import { runSubprocess } from "../infrastructure/process/runner.ts";
 import { ConversationView } from "./components/ConversationView.tsx";
 import { StatusLine } from "./components/StatusLine.tsx";
 import { WelcomeView } from "./components/WelcomeView.tsx";
+import { readSystemClipboard, writeSystemClipboard } from "./input/clipboard.ts";
 import {
   SLASH_COMMANDS,
   completeSlashCommands,
@@ -30,6 +42,35 @@ export interface AppShellProps {
   reducedMotion?: boolean;
   colorMode?: ColorMode;
   onExit?: () => void;
+}
+
+export class TuiErrorBoundary extends Component<
+  { children: React.ReactNode; onError?: (err: Error) => void; onExit?: () => void },
+  { error?: Error }
+> {
+  override state: { error?: Error } = {};
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error };
+  }
+
+  override componentDidCatch(error: Error): void {
+    this.props.onError?.(error);
+  }
+
+  override render(): React.ReactNode {
+    if (this.state.error) {
+      return (
+        <box style={{ flexDirection: "column", padding: 1 }}>
+          <text style={{ fg: "#EF4444" }}>
+            {`TUI render error recovered: ${this.state.error.message}`}
+          </text>
+          <text style={{ fg: "#9CA3AF" }}>Press Ctrl+C to exit cleanly.</text>
+        </box>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export function AppShell({
@@ -95,6 +136,36 @@ export function AppShell({
   stickyBottomRef.current = stickyBottom;
   const stateRef = useRef(tuiState);
   stateRef.current = tuiState;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const renderer = useRenderer();
+  const rootBoxRef = useRef<BoxRenderable | null>(null);
+  const scrollRef = useRef<ScrollBoxRenderable | null>(null);
+  const promptInputRef = useRef<TextareaRenderable | null>(null);
+  const apiKeyInputRef = useRef<InputRenderable | null>(null);
+
+  useEffect(() => {
+    const box = rootBoxRef.current;
+    if (!box) return;
+    box.onMouseUp = () => {
+      const selected = renderer?.getSelection?.()?.getSelectedText();
+      if (selected && selected.length > 0) {
+        writeSystemClipboard(selected, renderer);
+      }
+    };
+    return () => {
+      box.onMouseUp = undefined;
+    };
+  }, [renderer]);
+
+  const syncPromptValue = useCallback((next: string) => {
+    draftRef.current = next;
+    setDraft(next);
+    if (promptInputRef.current && promptInputRef.current.plainText !== next) {
+      promptInputRef.current.setText(next);
+      promptInputRef.current.gotoBufferEnd();
+    }
+  }, []);
 
   useEffect(() => {
     const unsub = runtime.subscribeToEvents((ev: RuntimeEvent) => {
@@ -145,6 +216,11 @@ export function AppShell({
     }
     return map;
   }, [runtime]);
+
+  const configuredProviders = useMemo(
+    () => (overlay.kind === "none" ? {} : buildConfiguredMap()),
+    [buildConfiguredMap, overlay.kind],
+  );
 
   const applyModelSelection = useCallback(
     (
@@ -496,7 +572,7 @@ export function AppShell({
       if (text.startsWith("/")) {
         const matched = matchSlashCommand(text);
         if (matched.command) {
-          setDraft("");
+          syncPromptValue("");
           setSlashMatchesIdx(0);
           await openOverlayForCommand(matched.command, matched.args);
           return;
@@ -518,7 +594,7 @@ export function AppShell({
             const candidates = completeSlashCommands(text);
             const chosen = candidates[slashMatchesIdx] ?? candidates[0];
             if (chosen) {
-              setDraft("");
+              syncPromptValue("");
               setSlashMatchesIdx(0);
               await openOverlayForCommand(chosen.command);
               return;
@@ -528,7 +604,7 @@ export function AppShell({
             `Unknown command "${text.split(" ")[0]}". Type /help for commands.`,
             "warning",
           );
-          setDraft("");
+          syncPromptValue("");
           return;
         }
       }
@@ -543,7 +619,7 @@ export function AppShell({
         return;
       }
 
-      setDraft("");
+      syncPromptValue("");
       // Launch task using interactive deferred approval handler bound to this run.
       void runtime.submitTask({
         sessionId: cur.sessionId,
@@ -554,7 +630,7 @@ export function AppShell({
         },
       });
     },
-    [openOverlayForCommand, pushSystemMessage, runtime, slashMatchesIdx],
+    [openOverlayForCommand, pushSystemMessage, runtime, slashMatchesIdx, syncPromptValue],
   );
 
   const activeSlashMatches = useMemo(
@@ -637,20 +713,13 @@ export function AppShell({
       }
       if (overlay.kind === "connect_credentials") {
         if (key.ctrl && key.name === "v" && !overlay.testing && overlay.models.length === 0) {
-          const clipCmd = Bun.which("wl-paste")
-            ? ["wl-paste", "--no-newline"]
-            : Bun.which("xclip")
-              ? ["xclip", "-o", "-selection", "clipboard"]
-              : Bun.which("xsel")
-                ? ["xsel", "-ob"]
-                : null;
-          if (clipCmd) {
-            const res = Bun.spawnSync(clipCmd, { stdout: "pipe", stderr: "pipe" });
-            const pasted = res.stdout
-              .toString("utf8")
-              .replace(/[\r\n]/g, "")
-              .trim();
-            if (pasted.length > 0) {
+          const pasted = readSystemClipboard()
+            .replace(/[\r\n]/g, "")
+            .trim();
+          if (pasted.length > 0) {
+            if (apiKeyInputRef.current) {
+              apiKeyInputRef.current.insertText(pasted);
+            } else {
               setOverlay((curr) =>
                 curr.kind === "connect_credentials"
                   ? { ...curr, apiKeyInput: curr.apiKeyInput + pasted }
@@ -1340,23 +1409,44 @@ export function AppShell({
       return;
     }
 
+    const currentDraft = promptInputRef.current?.plainText ?? draftRef.current;
+
     if (key.name === "tab") {
       if (atMatch && atMatch.files.length > 0) {
         const chosen = atMatch.files[fileMatchesIdx] ?? atMatch.files[0];
         if (chosen) {
-          setDraft((prev) => prev.replace(/@[^\s]*$/, `@${chosen} `));
+          syncPromptValue(currentDraft.replace(/@[^\s]*$/, `@${chosen} `));
         }
         return;
       }
-      if (activeSlashMatches.length > 0 && draft.startsWith("/")) {
+      if (activeSlashMatches.length > 0 && currentDraft.startsWith("/")) {
         const chosen = activeSlashMatches[slashMatchesIdx] ?? activeSlashMatches[0];
-        if (chosen) setDraft(chosen.command);
+        if (chosen) syncPromptValue(chosen.command);
         return;
       }
       setOverlay({ kind: "agents", selectedIdx: stateRef.current.profile === "coding" ? 0 : 1 });
       return;
     }
 
+    if (key.ctrl && key.name === "v") {
+      const pasted = readSystemClipboard();
+      if (pasted.length > 0) {
+        if (promptInputRef.current) {
+          promptInputRef.current.insertText(pasted);
+        } else {
+          syncPromptValue(currentDraft + pasted);
+        }
+      }
+      return;
+    }
+    if (key.ctrl && key.name === "y") {
+      const selectedText = renderer.getSelection()?.getSelectedText();
+      if (selectedText) {
+        writeSystemClipboard(selectedText, renderer);
+        pushSystemMessage("Copied selection to clipboard.");
+      }
+      return;
+    }
     if (key.ctrl && key.name === "t") {
       setExpandedThinking((v) => !v);
       return;
@@ -1410,11 +1500,7 @@ export function AppShell({
       setOverlay({ kind: "palette", query: "", selectedIdx: 0 });
       return;
     }
-    if (key.ctrl && key.name === "j") {
-      setDraft((d) => `${d}\n`);
-      return;
-    }
-    if (key.name === "?" && draft.length === 0) {
+    if (key.name === "?" && currentDraft.length === 0) {
       setOverlay({ kind: "help" });
       return;
     }
@@ -1427,10 +1513,10 @@ export function AppShell({
         setFileMatchesIdx((i) => Math.max(0, i - 1));
         return;
       }
-      if (draft.length === 0 && inputHistory.length > 0) {
+      if (!currentDraft.includes("\n") && currentDraft.length === 0 && inputHistory.length > 0) {
         const nextIdx = Math.min(inputHistory.length - 1, historyCursor + 1);
         setHistoryCursor(nextIdx);
-        setDraft(inputHistory[nextIdx] ?? "");
+        syncPromptValue(inputHistory[nextIdx] ?? "");
       }
       return;
     }
@@ -1446,15 +1532,29 @@ export function AppShell({
       if (historyCursor >= 0) {
         const nextIdx = historyCursor - 1;
         setHistoryCursor(nextIdx);
-        setDraft(nextIdx < 0 ? "" : (inputHistory[nextIdx] ?? ""));
+        syncPromptValue(nextIdx < 0 ? "" : (inputHistory[nextIdx] ?? ""));
       }
       return;
     }
     if (key.name === "pageup") {
       setStickyBottom(false);
+      scrollRef.current?.scrollBy(-Math.max(4, Math.floor((height - 6) / 2)));
+      return;
+    }
+    if (key.name === "pagedown" && !key.ctrl) {
+      const sb = scrollRef.current;
+      sb?.scrollBy(Math.max(4, Math.floor((height - 6) / 2)));
+      if (sb && sb.scrollTop + sb.viewport.height + 2 >= sb.scrollHeight) {
+        setStickyBottom(true);
+        setHasNewOutput(false);
+      }
       return;
     }
     if (key.name === "end" || (key.name === "pagedown" && key.ctrl)) {
+      const sb = scrollRef.current;
+      if (sb) {
+        sb.scrollTo({ x: 0, y: sb.scrollHeight });
+      }
       setStickyBottom(true);
       setHasNewOutput(false);
     }
@@ -1464,6 +1564,7 @@ export function AppShell({
 
   return (
     <box
+      ref={rootBoxRef}
       style={{
         flexDirection: "column",
         width: "100%",
@@ -1474,33 +1575,57 @@ export function AppShell({
         paddingTop: 1,
       }}
     >
-      <scrollbox
-        style={{ flexGrow: 1, width: "100%" }}
-        stickyScroll={stickyBottom}
-        stickyStart="bottom"
-      >
-        {showWelcome && (
-          <WelcomeView
-            state={tuiState}
-            gitBranch={gitBranch}
+      <box style={{ flexGrow: 1, minHeight: 0, width: "100%" }}>
+        <scrollbox
+          ref={scrollRef}
+          viewportOptions={{ paddingRight: 1 }}
+          verticalScrollbarOptions={{
+            paddingLeft: 1,
+            visible: true,
+            trackOptions: {
+              backgroundColor: theme.bg.surface,
+              foregroundColor: theme.bg.border,
+            },
+          }}
+          contentOptions={{ layoutMode: "list" }}
+          style={{ flexGrow: 1, width: "100%" }}
+          stickyScroll={stickyBottom}
+          stickyStart="bottom"
+          onMouseScroll={() => {
+            const sb = scrollRef.current;
+            if (!sb) return;
+            const atBottom = sb.scrollTop + sb.viewport.height + 2 >= sb.scrollHeight;
+            if (!atBottom && stickyBottomRef.current) {
+              setStickyBottom(false);
+            } else if (atBottom && !stickyBottomRef.current) {
+              setStickyBottom(true);
+              setHasNewOutput(false);
+            }
+          }}
+        >
+          {showWelcome && (
+            <WelcomeView
+              state={tuiState}
+              gitBranch={gitBranch}
+              theme={theme}
+              glyphs={glyphs}
+              width={width}
+              height={height}
+            />
+          )}
+          <ConversationView
+            entries={tuiState.entries}
+            pendingApproval={tuiState.pendingApproval}
+            expandedThinking={expandedThinking}
+            expandedToolId={expandedToolId}
+            spinnerFrame={spinnerFrame}
+            reducedMotion={reducedMotion}
             theme={theme}
             glyphs={glyphs}
             width={width}
-            height={height}
           />
-        )}
-        <ConversationView
-          entries={tuiState.entries}
-          pendingApproval={tuiState.pendingApproval}
-          expandedThinking={expandedThinking}
-          expandedToolId={expandedToolId}
-          spinnerFrame={spinnerFrame}
-          reducedMotion={reducedMotion}
-          theme={theme}
-          glyphs={glyphs}
-          width={width}
-        />
-      </scrollbox>
+        </scrollbox>
+      </box>
 
       {!stickyBottom && hasNewOutput && (
         <text style={{ fg: theme.brand.accent, flexShrink: 0 }}>
@@ -1512,10 +1637,11 @@ export function AppShell({
         overlay={overlay}
         state={tuiState}
         providerCatalog={runtime.listProviderCatalog()}
-        configuredProviders={buildConfiguredMap()}
+        configuredProviders={configuredProviders}
         theme={theme}
         glyphs={glyphs}
         width={width}
+        apiKeyInputRef={apiKeyInputRef}
         onApiKeyInput={(val) =>
           setOverlay((curr) =>
             curr.kind === "connect_credentials" ? { ...curr, apiKeyInput: val } : curr,
@@ -1574,24 +1700,41 @@ export function AppShell({
         </box>
       )}
 
-      <box style={{ flexDirection: "row", flexShrink: 0, width: "100%", height: 1 }}>
-        <text style={{ fg: theme.brand.accent }}>{`${glyphs.prompt} `}</text>
-        <input
-          value={draft}
+      <box style={{ flexDirection: "row", flexShrink: 0, width: "100%", minHeight: 1 }}>
+        <text style={{ fg: theme.brand.accent, flexShrink: 0 }}>{`${glyphs.prompt} `}</text>
+        <textarea
+          ref={promptInputRef}
           focused={overlay.kind === "none" && !tuiState.pendingApproval}
           placeholder="Ask ALHACKER or type /help..."
-          onInput={(v) => {
+          placeholderColor={theme.text.muted}
+          textColor={theme.text.primary}
+          focusedTextColor={theme.text.primary}
+          backgroundColor={theme.bg.canvas}
+          focusedBackgroundColor={theme.bg.canvas}
+          wrapMode="word"
+          minHeight={1}
+          maxHeight={6}
+          keyBindings={[
+            { name: "return", action: "submit" },
+            { name: "kpenter", action: "submit" },
+            { name: "linefeed", action: "newline" },
+            { name: "return", shift: true, action: "newline" },
+            { name: "return", meta: true, action: "newline" },
+            { name: "j", ctrl: true, action: "newline" },
+          ]}
+          onContentChange={() => {
+            const v = promptInputRef.current?.plainText ?? "";
+            draftRef.current = v;
             setDraft(v);
             setSlashMatchesIdx(0);
             setFileMatchesIdx(0);
           }}
-          onSubmit={(v) => {
+          onSubmit={() => {
+            const v = promptInputRef.current?.plainText ?? draftRef.current;
             void submitPrompt(v);
           }}
           style={{
             flexGrow: 1,
-            backgroundColor: theme.bg.canvas,
-            textColor: theme.text.primary,
           }}
         />
       </box>
@@ -1626,12 +1769,56 @@ export async function startInteractiveTui(options: {
   colorMode?: ColorMode;
 }): Promise<void> {
   const gitBranch = await detectGitBranch(options.workspaceRoot);
-  const renderer = await createCliRenderer({
-    exitOnCtrlC: false,
-    clearOnShutdown: true,
-    useMouse: false,
-  });
 
+  // Redirect console output away from alternate screen into logs/tui.log while TUI is active.
+  const logDir = join(getDefaultDataDir(), "logs");
+  let tuiLogDest: string | "silent" = "silent";
+  try {
+    mkdirSync(logDir, { recursive: true });
+    tuiLogDest = join(logDir, "tui.log");
+  } catch {
+    tuiLogDest = "silent";
+  }
+  const tuiLogger = createLogger({ destination: tuiLogDest });
+  const originalConsole = {
+    log: globalThis.console.log,
+    info: globalThis.console.info,
+    warn: globalThis.console.warn,
+    error: globalThis.console.error,
+    debug: globalThis.console.debug,
+  };
+  const formatConsoleArgs = (args: unknown[]): string =>
+    args
+      .map((a) =>
+        typeof a === "string" ? a : a instanceof Error ? (a.stack ?? a.message) : String(a),
+      )
+      .join(" ");
+  globalThis.console.log = (...args: unknown[]) => tuiLogger.info(formatConsoleArgs(args));
+  globalThis.console.info = (...args: unknown[]) => tuiLogger.info(formatConsoleArgs(args));
+  globalThis.console.warn = (...args: unknown[]) => tuiLogger.warn(formatConsoleArgs(args));
+  globalThis.console.error = (...args: unknown[]) => tuiLogger.error(formatConsoleArgs(args));
+  globalThis.console.debug = (...args: unknown[]) => tuiLogger.debug(formatConsoleArgs(args));
+
+  let renderer: Awaited<ReturnType<typeof createCliRenderer>>;
+  try {
+    renderer = await createCliRenderer({
+      externalOutputMode: "passthrough",
+      targetFps: 60,
+      gatherStats: false,
+      exitOnCtrlC: false,
+      useKittyKeyboard: {},
+      autoFocus: false,
+      openConsoleOnError: false,
+      consoleMode: "disabled",
+      clearOnShutdown: true,
+      useMouse: true,
+    });
+  } catch (err) {
+    Object.assign(globalThis.console, originalConsole);
+    throw err;
+  }
+
+  renderer.setTerminalTitle("ALHACKER");
   const root = createRoot(renderer);
 
   await new Promise<void>((resolveDone) => {
@@ -1639,34 +1826,50 @@ export async function startInteractiveTui(options: {
     const shutdown = () => {
       if (closed) return;
       closed = true;
-      try {
-        root.unmount();
-      } catch {
-        // Ignore unmount errors during shutdown.
-      }
-      try {
-        renderer.destroy();
-      } catch {
-        // Ignore renderer destroy errors.
-      }
-      options.runtime.close();
-      resolveDone();
+      process.off("SIGINT", shutdown);
+      process.off("SIGTERM", shutdown);
+      process.off("SIGHUP", shutdown);
+      void (async () => {
+        try {
+          root.unmount();
+        } catch {
+          // Ignore unmount errors during shutdown.
+        }
+        try {
+          if (!renderer.isDestroyed) {
+            renderer.setTerminalTitle("");
+            renderer.destroy();
+          }
+          await renderer.closed.catch(() => {});
+        } catch {
+          // Ignore renderer destroy errors.
+        }
+        Object.assign(globalThis.console, originalConsole);
+        options.runtime.close();
+        resolveDone();
+      })();
     };
 
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);
+    process.once("SIGHUP", shutdown);
 
     root.render(
-      <AppShell
-        runtime={options.runtime}
-        initialSessionId={options.sessionId}
-        workspaceRoot={options.workspaceRoot}
-        gitBranch={gitBranch}
-        unicode={options.unicode ?? options.runtime.config.ui.unicode}
-        reducedMotion={options.reducedMotion ?? options.runtime.config.ui.reducedMotion}
-        colorMode={options.colorMode ?? options.runtime.config.ui.colorMode}
+      <TuiErrorBoundary
+        onError={(err) => tuiLogger.error("TUI render error", { err: err.message })}
         onExit={shutdown}
-      />,
+      >
+        <AppShell
+          runtime={options.runtime}
+          initialSessionId={options.sessionId}
+          workspaceRoot={options.workspaceRoot}
+          gitBranch={gitBranch}
+          unicode={options.unicode ?? options.runtime.config.ui.unicode}
+          reducedMotion={options.reducedMotion ?? options.runtime.config.ui.reducedMotion}
+          colorMode={options.colorMode ?? options.runtime.config.ui.colorMode}
+          onExit={shutdown}
+        />
+      </TuiErrorBoundary>,
     );
   });
 }

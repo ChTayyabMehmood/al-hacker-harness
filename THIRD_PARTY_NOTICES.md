@@ -7,13 +7,17 @@ All third-party runtime packages installed via Bun/npm retain their original lic
 ---
 
 ## 1. OpenCode (`https://github.com/anomalyco/opencode`)
-- **Pinned Revision:** `b1134be8f3631b2070a35c49bc7fea60767d55e8`
+- **Pinned Revisions:**
+  - `b1134be8f3631b2070a35c49bc7fea60767d55e8`
+  - `aaef390ee471ba122b1caea9995c897ce510184c`
 - **Files Referenced / Adapted:**
   - `packages/ai/src/provider-error.ts`
   - `packages/ai/src/providers/*.ts`
   - `packages/core/src/plugin/provider/*.ts`
-  - `packages/core/src/tool/plugin/edit.ts`
+  - `packages/core/src/tool/plugin/{edit,read,grep,write,shell}.ts`
   - `packages/core/src/session/thinking-signature.ts`
+  - `packages/core/src/session/runner/prompt/system.txt`
+  - `packages/tui/src/{app,routes/session/index,component/prompt/index,util/renderer,util/selection}.tsx?`
 - **License Notice:**
 
 ```text

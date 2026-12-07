@@ -7,7 +7,7 @@ All upstream code and design patterns listed below were inspected directly from 
 
 | Repository | Commit SHA | License | Role in ALHACKER HARNESS |
 | --- | --- | --- | --- |
-| `https://github.com/anomalyco/opencode` | `b1134be8f3631b2070a35c49bc7fea60767d55e8` | MIT | Provider presets/capabilities, error taxonomy (`QUOTA_CODES`, `AUTH_CODES`, context overflow exclusions), local server discovery patterns (Ollama `/api/tags` + `/api/show`, LM Studio `/api/v1/models`, vLLM `/health` + `/v1/models`), edit whitespace/Unicode fallback matcher, cross-provider thinking signature hygiene |
+| `https://github.com/anomalyco/opencode` | `b1134be8f3631b2070a35c49bc7fea60767d55e8`, `aaef390ee471ba122b1caea9995c897ce510184c` | MIT | Provider presets/capabilities, error taxonomy (`QUOTA_CODES`, `AUTH_CODES`, context overflow exclusions), local server discovery patterns, edit whitespace/Unicode fallback matcher, cross-provider thinking signature hygiene, OpenTUI renderer hardening (`openConsoleOnError: false`, `autoFocus: false`, `consoleMode: "disabled"`, scrollbox `minHeight: 0` + `layoutMode: "list"`, uncontrolled `<textarea>` prompt), `build` default mode, `read` directory pagination, `grep` `include` filter, and `opencode.json` MCP import compatibility |
 | `https://github.com/openclaw/openclaw` | `522485147eb179ad8c5ea4c68cbf242c0322a419` | MIT | Multi-env API key lookup table, Retry-After / rate-limit header parser (`Retry-After`, `retry-after-ms`, bucket reset headers), cross-provider transcript sanitization & reasoning replay compatibility, OpenAI-completions endpoint compatibility rules |
 
 ## Reuse Decisions & Provenance Ledger
@@ -55,4 +55,14 @@ All upstream code and design patterns listed below were inspected directly from 
 - **License:** MIT
 - **Purpose:** Safe `Retry-After` / `retry-after-ms` / rate-limit reset header parsing capped to bounded intervals; stripping unsigned/foreign thinking blocks when switching providers mid-session; provider-specific OpenAI-completions field compatibility (e.g. `max_tokens` vs `max_completion_tokens`, `reasoning` vs `reasoning_content`).
 - **Reuse approach:** Adapted helper logic into `src/infrastructure/credentials/store.ts`, `src/core/providers/errors.ts`, `src/core/providers/openai-compatible.ts`, and `src/core/context/sanitize.ts`.
-- **Relevant tests:** `tests/unit/openai-compatible.test.ts`, `tests/unit/context-switching.test.ts`.
+### 5. OpenCode (`aaef390ee`) — TUI Renderer Stability, Coding Behavior & `opencode.json` MCP Compatibility
+- **Source repository:** `https://github.com/anomalyco/opencode`
+- **Source files:**
+  - `packages/tui/src/app.tsx`, `packages/tui/src/util/{renderer,selection}.ts`, `packages/tui/src/routes/session/index.tsx`, `packages/tui/src/component/prompt/index.tsx`
+  - `packages/core/src/agent.ts`, `packages/core/src/session/runner/prompt/system.txt`
+  - `packages/core/src/tool/plugin/{read,grep,write,edit,shell}.ts`
+- **Upstream commit SHA:** `aaef390ee471ba122b1caea9995c897ce510184c`
+- **License:** MIT
+- **Purpose:** Eliminate OpenTUI console-overlay bleed (`openConsoleOnError: false`, `consoleMode: "disabled"`, `autoFocus: false`, console redirection to `logs/tui.log`), scrollbox overlap (`minHeight: 0`, `viewportOptions.paddingRight`, `contentOptions.layoutMode: "list"`), controlled-input cursor/echo corruption (uncontrolled `<textarea>` composer), default `build` execution mode with explicit external-directory approvals (`resolveCanonicalTarget` tilde expansion + `mkdir` on Coding/Personal), directory-capable paginated `read`, `grep` `include` glob filter, and `alhacker mcp import` for `opencode.json` (`trusted=false` by default).
+- **Reuse approach:** Adapted into ALHACKER's standalone React + OpenTUI shell (`src/tui/`), permission/tool layer (`src/core/`), and MCP importer (`src/core/mcp/importer.ts`) while retaining Ink & Ember branding, SQLite persistence, Personal assistant, Memory, Scheduler, and `src/core/` isolation.
+- **Relevant tests:** `tests/unit/p0-permissions.test.ts`, `tests/unit/opencode-parity.test.ts`, `tests/e2e/pty-ui.test.tsx`.

@@ -1,25 +1,20 @@
-# Qualification Report — Multi-Provider Hardening Release
+# Qualification Report — OpenCode Parity, P0 Stabilization & Production Hardening
 
 ## Summary Verdict
-- **Engineering / Deterministic Suite Qualification:** **PASS** (all unit, integration, security, E2E, real PTY UI, Biome format/lint, strict TypeScript typecheck, bundle build, and standalone binary `dist/alhacker` checks verified).
-- **Live Paid Cloud Provider Benchmark (`BEN01`):** **NOT RUN / BLOCKED ON USER API BALANCE** — deliberately skipped so no unverified live coding performance claims are fabricated.
+- **Deterministic Engineering Suite:** **PASS** (125 files formatted/linted, strict `tsc --noEmit` clean, 92 unit/integration/E2E pass + 1 env-gated live test, 7 security pass, 13 E2E pass, 100/100 mock benchmark tasks pass, bundle build & compiled `./dist/alhacker` binary verified in real Linux PTY).
+- **Targeted Live DeepSeek Cloud Verification (`deepseek-chat`):** **PASS** — verified live connection discovery, Markdown streaming (`MarkdownText` zero duplicate React keys), real TypeScript bug fix (`src/math.ts` + `bun test` pass), external directory creation (`mkdir` prompting `outside-workspace:...` and succeeding upon user `[a]` approval), and same-session Plan -> Build mode transition.
+- **Full 100-Task Live Cloud Benchmark (`BEN01 --live`):** **DEFERRED** (intentionally limited live spend to 4 targeted `deepseek-chat` verification tasks plus discovery validation to conserve user API credits).
 
-## Capabilities Verified Without Live Cloud Spend
-1. **Multi-Provider Connectivity Architecture:**
-   - Core protocols verified against deterministic local HTTP servers & SSE fixtures: OpenAI Chat Completions & compatible gateways (`OpenAICompatibleProvider`), OpenAI Responses (`OpenAIResponsesProvider`), Anthropic Messages (`AnthropicProvider`), Google Gemini (`GeminiProvider`), DeepSeek (`DeepSeekProvider`), and local servers (`OllamaProvider`, `LmStudioProvider`, `LlamaCppProvider`, `VllmProvider`).
-   - Error taxonomy verified for `401`/`403` auth failure, `402`/quota insufficient credits, `429` rate limiting + bounded `Retry-After` parsing, context overflow patterns, non-local `http://` rejection, and cross-origin redirect blocking with credentials attached.
-2. **Runtime & Tool Hardening:**
-   - Cross-provider mid-session switching hygiene (`sanitizeMessagesForProvider`) strips foreign reasoning blocks and metadata while preserving tool call/result pairs.
-   - `edit` tool adds normalized line matching fallback and line-numbered nearby-context mismatch hints while keeping strict uniqueness guarantees.
-   - Personal assistant toolset completed with `process_list`, `process_kill` (explicit approval), `launch_app` (explicit approval & safe target checks), and explicitly configured `weather` / `web_search`.
-   - `UsageTracker` & `/stats` report API request counts, failed request counts, uncached input tokens, and elapsed duration.
-3. **Terminal UI & Standalone Compilation:**
-   - Verified in real Linux PTY across `40x15`, `60x20`, `80x24`, `100x30`, `120x40`, `160x50` with `SIGWINCH` resize, `/help`, `/connect`, `Esc`, `Ctrl+C`, `NO_COLOR=1`, `--no-unicode`, and `--reduced-motion`.
-   - Standalone compiled executable `./dist/alhacker` verified directly via `doctor --json` and headless commands.
-
-## Remaining Next Action With Funded Credentials
-Run live verification once an API key with balance is set:
-```sh
-ALHACKER_LIVE_TESTS=1 DEEPSEEK_API_KEY=... bun test
-ALHACKER_LIVE_TESTS=1 DEEPSEEK_API_KEY=... bun run benchmarks/runner.ts --live
-```
+## Key Root Causes Fixed & Verified
+1. **Problem B (`line_3_span_0` React Duplicate Keys):** `src/tui/components/MarkdownText.tsx` replaced `split()` char-offset keys (`charOffset === 0` collision on empty splits before leading inline code/bold) with unique monotonic scope/line/span IDs plus table & blockquote support. Verified with `console.error` spy and live streamed Markdown (`0` duplicate-key warnings).
+2. **Problem C (TUI Corruption, Debug Console Bleed & Prompt Echo/Loss):**
+   - Configured `createCliRenderer` cleanly (`openConsoleOnError: false`, `consoleMode: "disabled"`, `autoFocus: false`, `useKittyKeyboard: {}`, `targetFps: 60`, `gatherStats: false`, `useMouse: true`) and awaited `renderer.closed` on exit/SIGHUP.
+   - Wrapped `AppShell` in `TuiErrorBoundary` and routed active-TUI `console.*` calls into `~/.alhacker/logs/tui.log`.
+   - Fixed `<scrollbox>` layout (`minHeight: 0` wrapper, `viewportOptions: { paddingRight: 1 }`, `contentOptions: { layoutMode: "list" }`, `flexShrink: 0` on conversation children) and `StatusLine` width truncation.
+   - Replaced controlled `<input value={draft}>` with uncontrolled multiline `<textarea>` + imperative `syncPromptValue` + `Ctrl+V`/`Ctrl+Y`/selection clipboard integration, eliminating cursor-reset and streaming keystroke corruption.
+3. **Problem A (Default Mode & External Directory Execution):**
+   - Changed default `coding` execution mode to `build` (`src/config/schema.ts`), expanded `~`/`~/` to `os.homedir()` in `resolveCanonicalTarget`, allowed explicit session approval (`canApproveSession`) for external read/write targets (`delete` and sensitive credentials remain strictly protected), enabled `mkdirTool` on both `coding` and `personal`, fixed `CheckpointManager` directory `EISDIR` crash, and aligned `CODING_PROFILE`/`PERSONAL_PROFILE` prompts with OpenCode (`Shift+Tab` / `/build` in same session).
+4. **OpenCode Tool & MCP Compatibility (`aaef390ee`, MIT):**
+   - `read` supports paginated directory listings plus `offset`/`limit` parameter aliases.
+   - `grep` supports optional `include` glob filter across both `rg` and TypeScript fallback.
+   - `alhacker mcp import <file>` imports OpenCode (`opencode.json` `mcp`) and standard `mcpServers` JSON/JSONC configs with `trusted=false` enforced by default.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### P0 Stabilization & OpenCode Behavioral Parity
+- Fixed React duplicate key bug (`line_3_span_0`) in `MarkdownText` (`src/tui/components/MarkdownText.tsx`) and added Markdown table, blockquote, and italic rendering with collision-free element keys.
+- Stabilized OpenTUI rendering (`src/tui/app.tsx`): enabled `openConsoleOnError: false`, `consoleMode: "disabled"`, `autoFocus: false`, `useMouse: true`, active-TUI `console.*` redirection to `logs/tui.log`, `TuiErrorBoundary`, `minHeight: 0` + `layoutMode: "list"` `<scrollbox>`, `StatusLine` wrapping guard, drag-select/OSC52/`Ctrl+Y` copy, and uncontrolled multiline `<textarea>` composer with `Ctrl+V` clipboard paste.
+- Switched default `coding` mode to `build` (`src/config/schema.ts`), expanded `~`/`~/` in `resolveCanonicalTarget`, added `mkdir` to `coding`, fixed `CheckpointManager` directory `EISDIR` crash (`src/core/sessions/checkpoints.ts`), permitted session grants on approved external read/write targets (`delete` and sensitive credentials remain strictly protected), and updated `CODING_PROFILE`/`PERSONAL_PROFILE` prompts (`src/core/agent/profiles.ts`).
+- Added OpenCode behavioral parity upgrades: paginated directory reads + `offset`/`limit` aliases (`read`), `include` glob filter (`grep`), OpenCode `opencode.json` MCP importer (`src/core/mcp/importer.ts`, `alhacker mcp import <file>` enforcing `trusted=false` default), and attribution updates in `THIRD_PARTY_NOTICES.md` & `docs/UPSTREAM_REFERENCES.md`.
+- Expanded benchmark qualification to 100 tasks (`100/100` mock pass) and verified targeted live `deepseek-chat` runs (`src/math.ts` fix, external `mkdir`, Plan->Build transition, streamed Markdown).
+
 ### Multi-Provider Expansion, CLI Refinement & Hardening (Milestones 1–7)
 - Added multi-provider protocol adapters (`src/core/providers/`): `OpenAICompatibleProvider`, `OpenAIResponsesProvider`, `AnthropicProvider`, `GeminiProvider`, plus local server adapters (`OllamaProvider` with `/api/tags` + `/api/show`, `LmStudioProvider`, `LlamaCppProvider`, `VllmProvider`) and 20 built-in presets (`PROVIDER_PRESETS`).
 - Extended `HarnessConfigSchema` (`src/config/schema.ts`) and `LocalCredentialStore` (`src/infrastructure/credentials/store.ts`) for custom `providers`, multi-env API keys, custom headers, `recentModels`, and `tools.webSearch`/`tools.weather` config.

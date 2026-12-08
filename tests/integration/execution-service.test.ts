@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -24,8 +24,8 @@ test("separate daemon accepts SDK MCP clients, approves tools locally, continues
   mkdirSync(workspace);
   writeFileSync(join(workspace, "source.txt"), "Source evidence");
   const env = { ...process.env, ALHACKER_DATA_DIR: dataDir };
-  const spawn = () =>
-    Bun.spawn([process.execPath, "tests/fixtures/execution-daemon.ts"], {
+  const spawn = (phase: "initial" | "recovered" = "initial") =>
+    Bun.spawn([process.execPath, "tests/fixtures/execution-daemon.ts", phase], {
       env,
       stdout: "ignore",
       stderr: "inherit",
@@ -83,6 +83,10 @@ test("separate daemon accepts SDK MCP clients, approves tools locally, continues
     const unauthorized = await fetch(`http://127.0.0.1:${opened.mcpPort}/mcp`);
     expect(unauthorized.status).toBe(401);
     expect((await http.listTools()).tools).toHaveLength(12);
+    expect(await call(http, "get_system_info")).toMatchObject({
+      platform: process.platform,
+      architecture: process.arch,
+    });
     expect((await call(other, "list_projects")).projects).toEqual([]);
     expect((await call(http, "select_project", { project: "sample" })).project).toBe("demo");
     await call(http, "remember", { title: "Private", content: "A private note" });
@@ -201,15 +205,39 @@ test("separate daemon accepts SDK MCP clients, approves tools locally, continues
     const abandoned = await call(stdio, "submit_task", { objective: "Interrupt", project: "demo" });
     await eventually(
       () => call(stdio, "get_task_status", abandoned),
-      (value) => value.currentActivity === "Generating response",
+      (value) => value.status === "waiting_approval",
     );
+    const saved = await call(stdio, "submit_task", {
+      objective: "Run after restart",
+      project: "demo",
+    });
+    expect(saved.status).toBe("queued");
     daemon.kill("SIGKILL");
     await daemon.exited;
-    daemon = spawn();
+    daemon = spawn("recovered");
     const restarted = await start();
     const reconnected = await connect(restarted.mcpPort, alice);
     expect((await call(reconnected, "get_task_status", abandoned)).status).toBe("interrupted");
     expect((await call(reconnected, "get_task_result", { taskId })).status).toBe("completed");
+    expect((await call(reconnected, "list_pending_approvals")).approvals).toEqual([]);
+    expect(existsSync(join(workspace, "interrupted.txt"))).toBe(false);
+    const queued = await eventually(
+      () => call(reconnected, "get_task_result", saved),
+      (value) => value.status === "completed",
+    );
+    expect(queued.result).toMatchObject({ summary: "Queued work survived restart." });
+    const resumed = await call(reconnected, "continue_task", {
+      taskId: abandoned.taskId,
+      objective: "Check the interruption and report",
+    });
+    const recovered = await eventually(
+      () => call(reconnected, "get_task_result", resumed),
+      (value) => value.status === "completed",
+    );
+    expect(recovered.result).toMatchObject({
+      summary: "Recovered conversation without replaying the old write.",
+    });
+    expect(existsSync(join(workspace, "interrupted.txt"))).toBe(false);
     const rotated = tokenSchema.parse(
       await local({ action: "rotate_client", client: "alice" }),
     ).token;

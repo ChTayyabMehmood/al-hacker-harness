@@ -32,7 +32,7 @@ import type { DispatchedToolOutcome, ToolExecutor, ToolRegistry } from "../tools
 import { SharedBudgetLedger } from "./budgets.ts";
 import { getAgentProfile } from "./profiles.ts";
 import { RunStateController } from "./state.ts";
-import { sanitizeMessagesForProvider } from "../context/sanitize.ts";
+import { pairInterruptedToolCalls, sanitizeMessagesForProvider } from "../context/sanitize.ts";
 
 export interface RunExecutionParams {
   sessionId: string;
@@ -550,7 +550,11 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           }
 
           const providerMessages = pruneStaleToolOutputsForModel(
-            sanitizeMessagesForProvider(refreshedMessages, activeProvider.id, activeModelId),
+            sanitizeMessagesForProvider(
+              pairInterruptedToolCalls(refreshedMessages),
+              activeProvider.id,
+              activeModelId,
+            ),
           );
           const toolDefsTokens = measureToolDefinitionsTokens(toolSpecs);
           const reqBreakdown = computeMessageComponentTokens(
@@ -878,13 +882,18 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
             changedFilesSet.add(f);
           }
         }
-        if (
-          outcome.ok &&
-          tc.toolName === "shell" &&
-          typeof tc.input.command === "string" &&
-          outcome.result?.exitCode === 0
-        ) {
-          verificationCommandsRan.push(tc.input.command);
+        if (outcome.ok && tc.toolName === "shell" && outcome.result?.exitCode === 0) {
+          const argv = tc.input.argv;
+          const command =
+            Array.isArray(argv) && argv.every((arg) => typeof arg === "string")
+              ? argv.map((arg) => JSON.stringify(arg)).join(" ")
+              : typeof tc.input.command === "string"
+                ? tc.input.command
+                : undefined;
+          if (command)
+            verificationCommandsRan.push(
+              sanitizeTerminalText(redactSecrets(command, params.knownSecrets)),
+            );
         }
         return outcome;
       };

@@ -5,6 +5,7 @@
 - Added a persistent daemon with registered workspaces, restart recovery, scheduling, client credentials, and local approval management.
 - Added MCP stdio and Streamable HTTP server transports with twelve tools for submitting and managing persistent work, selecting projects, inspecting approvals, and using client-scoped memory.
 - Added persistent task, project, and approval controls to the CLI and Ink & Ember TUI.
+- Repaired provider history on continuation when a previous run stopped before confirming a tool result.
 
 - Added worker shutdown that waits for active runs to terminate and persist their outcomes.
 

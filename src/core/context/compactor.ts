@@ -1,3 +1,4 @@
+import { pairInterruptedToolCalls } from "./sanitize.ts";
 import type { HarnessDatabase } from "../../infrastructure/database/sqlite.ts";
 import { HarnessError } from "../../shared/errors.ts";
 import type { RuntimeEventDispatcher } from "../events/dispatcher.ts";
@@ -80,23 +81,25 @@ export async function compactSessionContext(params: {
   const fromSeq = segment[0]?.seq ?? 0;
   const toSeq = segment[segment.length - 1]?.seq ?? 0;
 
-  const transcriptLines = segment.map((item) => {
-    const contentStr =
-      typeof item.message.content === "string"
-        ? item.message.content
-        : item.message.content
-            .map((p) => {
-              if (p.type === "text") return p.text;
-              if (p.type === "tool-call")
-                return `[tool-call ${p.toolName} ${JSON.stringify(p.input)}]`;
-              if (p.type === "tool-result")
-                return `[tool-result ${p.toolName}: ${p.outputText.slice(0, 400)}]`;
-              return "";
-            })
-            .filter(Boolean)
-            .join(" ");
-    return `${item.message.role.toUpperCase()}: ${contentStr.slice(0, 1200)}`;
-  });
+  const transcriptLines = pairInterruptedToolCalls(segment.map((item) => item.message)).map(
+    (message) => {
+      const contentStr =
+        typeof message.content === "string"
+          ? message.content
+          : message.content
+              .map((p) => {
+                if (p.type === "text") return p.text;
+                if (p.type === "tool-call")
+                  return `[tool-call ${p.toolName} ${JSON.stringify(p.input)}]`;
+                if (p.type === "tool-result")
+                  return `[tool-result ${p.toolName}: ${p.outputText.slice(0, 400)}]`;
+                return "";
+              })
+              .filter(Boolean)
+              .join(" ");
+      return `${message.role.toUpperCase()}: ${contentStr.slice(0, 1200)}`;
+    },
+  );
 
   let summaryText = "";
 

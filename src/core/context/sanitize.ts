@@ -60,3 +60,40 @@ export function sanitizeMessagesForProvider(
       : { role: msg.role, content: sanitizedParts };
   });
 }
+
+/** Keep provider history valid if a run stopped after recording its requested tools. */
+export function pairInterruptedToolCalls(messages: NormalizedMessage[]): NormalizedMessage[] {
+  const paired: NormalizedMessage[] = [];
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    if (!message) break;
+    paired.push(message);
+    if (message.role !== "assistant" || typeof message.content === "string") continue;
+    const calls = message.content.filter((part) => part.type === "tool-call");
+    if (!calls.length) continue;
+    const results = new Map<string, Extract<NormalizedMessagePart, { type: "tool-result" }>>();
+    while (messages[index + 1]?.role === "tool") {
+      const next = messages[++index];
+      if (next && typeof next.content !== "string") {
+        for (const part of next.content) {
+          if (part.type === "tool-result") results.set(part.toolCallId, part);
+        }
+      }
+    }
+    paired.push({
+      role: "tool",
+      content: calls.map(
+        (call) =>
+          results.get(call.toolCallId) ?? {
+            type: "tool-result",
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            isError: true,
+            outputText:
+              "The earlier run stopped before this result was confirmed. Inspect the current workspace before deciding whether to take any further action.",
+          },
+      ),
+    });
+  }
+  return paired;
+}

@@ -143,6 +143,43 @@ describe("Security boundaries (SEC01–SEC06)", () => {
     expect(readFileSync(join(ws, ".env"), "utf8")).toContain("super_secret_value_123");
   });
 
+  test("directory searches never return contents of excluded credential files", async () => {
+    const { ws, artifacts } = makeEnv();
+    writeFileSync(join(ws, "credentials.json"), "matchme: private fixture");
+    writeFileSync(join(ws, "public.json"), "matchme: public fixture");
+    const runtime = new HarnessRuntime({
+      dbPath: ":memory:",
+      artifactDir: artifacts,
+      providers: [
+        new ScriptedMockProvider([
+          {
+            toolCalls: [
+              {
+                toolCallId: "grep-secrets",
+                toolName: "grep",
+                input: { pattern: "matchme", include: "*.json" },
+              },
+            ],
+          },
+          { textChunks: ["Search finished"] },
+        ]),
+      ],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    runtimes.push(runtime);
+    const session = runtime.createSession({ workspaceRoot: ws, mode: "plan" });
+    expect(
+      (await runtime.submitTask({ sessionId: session.id, prompt: "Search fixture files" })).outcome,
+    ).toBe("completed");
+    const tool = runtime.db
+      .getActiveMessages(session.id)
+      .find(({ message }) => message.role === "tool");
+    expect(JSON.stringify(tool)).toContain("public fixture");
+    expect(JSON.stringify(tool)).not.toContain("private fixture");
+  });
+
   test("SEC03: Plan mode denies writes and shell; personal profile cannot access coding tools", async () => {
     const { ws, artifacts } = makeEnv();
     const provider = new ScriptedMockProvider([

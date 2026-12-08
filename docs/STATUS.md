@@ -5,6 +5,12 @@ Branch / commit: main (usability improvements, token optimization, Personal capa
 Target: Standalone Coding & Personal Agent Harness — Token Efficiency, Behavioral Parity, Desktop/Playwright Execution & Verification
 Current task: All code, test, build, MCP, OpenCode comparison, and 10-check live qualification slices verified cleanly.
 
+## External execution foundation — in progress
+
+- SQLite migration 5 and `ExternalTaskStore` persist owner-scoped submissions, immutable session settings, idempotency keys and queue history. Claims are atomic and exclude overlapping canonical workspaces and concurrent use of the same session. Recovery explicitly marks active work interrupted and requires the caller to establish exclusive executor ownership first.
+- The store is not wired to a worker, daemon, MCP server, authorization system, approval workflow, or CLI/TUI. No external execution capability is available yet. The existing subagent task table remains separate. Session ownership and workspace authorization must be established before accepting external submissions. Event projection, final results, cancellation, bounded concurrency, cross-process exclusive service ownership and safe recovery orchestration remain to implement.
+- Focused persistence integration test, format, lint and typecheck passed. Full `bun test` reported 98 passed, one skipped live test and one failure in `tests/e2e/coding-workflow.test.ts` (run outcome `failed` rather than `completed`); the failure reproduced in isolation and its cause is not yet established. Build, executable compilation and doctor passed; these were run before the final store-only edits. Prior verification below is historical, not a current full-suite pass.
+
 ## Baseline & Work Completed (`cbc8a8c` -> current)
 1. **Workstreams 1–8 (`cbc8a8c`), P0 Stabilization (`8211b9b`), OpenCode Parity (`69fe1ad`):** Complete core runtime, 20 provider presets + custom OpenAI-compatible/Anthropic/Gemini/local adapters, hardened OpenTUI Ink & Ember TUI with uncontrolled multiline `<textarea>` and key-collision-free `MarkdownText`, `build` default mode (`coding`), `read` pagination/`offset`/`limit`, `grep` `include` globs, `apply_patch`, `LspManager`, Turn Checkpoints (`/undo`, `/fork`), `opencode.json` MCP importer, and 100-task benchmark.
 2. **Token Optimization & Per-Request Telemetry (`f5954ce` + follow-up):**

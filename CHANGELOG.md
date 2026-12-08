@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an internal SQLite-backed external task queue foundation with owner-scoped lookup, idempotent submission, atomic workspace-aware claiming and explicit interruption recovery. This is not yet connected to an execution service or public interface.
+
 ### Token Optimization, Per-Request Telemetry, Personal Desktop/Media & MCP Verification
 - **Token Optimization & Telemetry (`src/config/schema.ts`, `src/core/tools/registry.ts`, `src/core/agent/loop.ts`, `src/core/agent/profiles.ts`, `src/core/context/assembler.ts`, `src/core/skills/engine.ts`, `src/core/telemetry/usage.ts`, `src/infrastructure/database/sqlite.ts`):** Enabled `progressiveTools.enabled = true` by default (`10` Coding Build / `6` Coding Plan / `16` Personal Build core tools), tightened profile prompts and core tool descriptions (`read`, `grep`, `shell`, `edit`, `write`, `glob`, `ls`), compacted skill metadata and `AGENTS.md` context (4k char cap), added stale `tool-result` model-input pruning, and added SQLite Migration v4 (`model_requests`) plus per-request component breakdowns across `RunResult`, `UsageSnapshot`, and `/stats`. Achieved **63.3%–76.9%** token reduction vs ALHACKER baseline and **89.4%–91.6%** fewer total tokens than OpenCode `v2.1.4` (`deepseek-flash`) across 3 identical tasks.
 - **Same-Session Switching & Personal Capabilities (`src/tui/`, `src/core/tools/builtin/personal-ops.ts`, `personal-info.ts`):** Added `/coding` and `/personal` slash commands (`26` canonical commands), `Shift+Tab` / same-session transitions across `coding`, `personal`, `plan`, and `build`, added `open_url` and `media_control` (`playerctl` / MPRIS2 D-Bus / `pactl` / `amixer`), `.desktop` lookup in `launch_app`, rich `system_info`, and HTML-stripped `web_fetch`.

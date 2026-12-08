@@ -435,6 +435,41 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_model_requests_run ON model_requests(run_id, step, attempt);
     `,
   },
+  {
+    version: 5,
+    name: "external_task_queue",
+    sql: `
+      CREATE TABLE external_tasks (
+        id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        request_key TEXT,
+        objective TEXT NOT NULL,
+        session_id TEXT NOT NULL REFERENCES sessions(id),
+        workspace_root TEXT NOT NULL,
+        profile TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        activity TEXT NOT NULL,
+        run_id TEXT,
+        result_json TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(owner, request_key)
+      );
+      CREATE INDEX idx_external_tasks_queue ON external_tasks(status, created_at);
+      CREATE TABLE external_task_events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL REFERENCES external_tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_external_task_events_task ON external_task_events(task_id, seq);
+    `,
+  },
 ];
 
 export function getDefaultDbPath(): string {

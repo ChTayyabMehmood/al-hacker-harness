@@ -311,6 +311,57 @@ export class TaskScheduler {
     return fired;
   }
 
+  /** Queue due schedules in the same transaction that advances their next firing time. */
+  queueDue(
+    enqueue: (task: ScheduledTaskRow) => { taskId: string; sessionId: string } | undefined,
+  ): void {
+    const now = this.nowFn();
+    const startedAt = new Date(now).toISOString();
+    for (const candidate of this.db.listScheduledTasks()) {
+      if (!candidate.enabled || !(Date.parse(candidate.nextRunAt) <= now)) continue;
+      this.db.db
+        .transaction(() => {
+          const task = this.db.getScheduledTask(candidate.id);
+          if (!task?.enabled || task.nextRunAt !== candidate.nextRunAt) return;
+          if (!this.db.claimScheduleLease(task.id, this.ownerId, 60_000, now)) return;
+          try {
+            const queued = enqueue(task);
+            if (!queued) return;
+            this.db.recordScheduleRun({
+              id: queued.taskId,
+              taskId: task.id,
+              sessionId: queued.sessionId,
+              status: "queued",
+              outcome: "queued",
+              startedAt,
+              endedAt: startedAt,
+            });
+            this.db.upsertScheduledTask({
+              ...task,
+              lastRunAt: startedAt,
+              lastOutcome: "queued",
+              nextRunAt: this.nextAfter(task, now),
+              enabled: !isOneShotSchedule(task.cronOrInterval),
+            });
+          } finally {
+            this.db.releaseScheduleLease(task.id, this.ownerId);
+          }
+        })
+        .immediate();
+    }
+  }
+
+  private nextAfter(task: ScheduledTaskRow, now: number): string {
+    if (isOneShotSchedule(task.cronOrInterval)) return task.nextRunAt;
+    const interval = parseIntervalMs(task.cronOrInterval);
+    if (interval === null) return computeNextRunIso(task.cronOrInterval, now, task.timezone);
+    const due = Date.parse(task.nextRunAt);
+    const start = Number.isNaN(due) ? now : due;
+    return new Date(
+      start + (Math.max(0, Math.floor((now - start) / interval)) + 1) * interval,
+    ).toISOString();
+  }
+
   private async executeSingleTask(
     runtime: HarnessRuntime,
     task: ScheduledTaskRow,
@@ -322,18 +373,7 @@ export class TaskScheduler {
     }
 
     const oneShot = isOneShotSchedule(task.cronOrInterval);
-    let nextRunIso = task.nextRunAt;
-    if (!oneShot) {
-      const intervalMs = parseIntervalMs(task.cronOrInterval);
-      if (intervalMs !== null) {
-        const dueMs = Date.parse(task.nextRunAt);
-        let nextDue = (Number.isNaN(dueMs) ? nowMs : dueMs) + intervalMs;
-        while (nextDue <= nowMs) nextDue += intervalMs;
-        nextRunIso = new Date(nextDue).toISOString();
-      } else {
-        nextRunIso = computeNextRunIso(task.cronOrInterval, nowMs, task.timezone);
-      }
-    }
+    const nextRunIso = this.nextAfter(task, nowMs);
 
     this.runningIds.add(task.id);
     const runRecordId = `schrun_${randomUUID().slice(0, 12)}`;

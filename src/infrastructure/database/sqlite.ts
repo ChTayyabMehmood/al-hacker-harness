@@ -470,6 +470,55 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_external_task_events_task ON external_task_events(task_id, seq);
     `,
   },
+  {
+    version: 6,
+    name: "execution_service",
+    sql: `
+      ALTER TABLE external_tasks ADD COLUMN continued_from TEXT;
+      CREATE INDEX idx_external_tasks_session ON external_tasks(session_id);
+      CREATE TABLE service_projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        root TEXT NOT NULL UNIQUE,
+        profile TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        provider TEXT,
+        model TEXT
+      );
+      CREATE TABLE service_project_aliases (
+        alias TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES service_projects(id) ON DELETE CASCADE
+      );
+      CREATE TABLE service_clients (
+        id TEXT PRIMARY KEY,
+        credential_hash TEXT NOT NULL UNIQUE
+      );
+      CREATE TABLE service_grants (
+        client_id TEXT NOT NULL REFERENCES service_clients(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES service_projects(id) ON DELETE CASCADE,
+        PRIMARY KEY (client_id, project_id)
+      );
+      CREATE TABLE service_sessions (
+        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+        owner TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES service_projects(id)
+      );
+      CREATE TABLE service_approvals (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES external_tasks(id),
+        request_json TEXT NOT NULL,
+        decision TEXT,
+        resolved_at TEXT
+      );
+      CREATE TABLE service_audit (
+        seq INTEGER PRIMARY KEY,
+        principal TEXT NOT NULL,
+        action TEXT NOT NULL,
+        success INTEGER NOT NULL,
+        timestamp TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export function getDefaultDbPath(): string {
@@ -859,7 +908,8 @@ export class HarnessDatabase {
     }));
   }
 
-  reconcileInterruptedRuns(): number {
+  reconcileInterruptedRuns(scope: "local" | "managed" = "local"): number {
+    const sessionFilter = `session_id ${scope === "local" ? "NOT IN" : "IN"} (SELECT session_id FROM service_sessions)`;
     const now = new Date().toISOString();
     const tx = this.db.transaction(() => {
       const res = this.db.run(
@@ -869,25 +919,25 @@ export class HarnessDatabase {
              error_code = 'INTERRUPTED',
              error_message = 'Process exited or crashed before run completion; side effects not replayed automatically',
              ended_at = ?
-         WHERE outcome IS NULL AND status NOT IN ('COMPLETED', 'CANCELLED', 'FAILED')`,
+         WHERE outcome IS NULL AND status NOT IN ('COMPLETED', 'CANCELLED', 'FAILED') AND ${sessionFilter}`,
         [now],
       );
       this.db.run(
         `UPDATE tool_calls
          SET status = 'unknown', ended_at = ?
-         WHERE status = 'running'`,
+         WHERE status = 'running' AND ${sessionFilter}`,
         [now],
       );
       this.db.run(
         `UPDATE tasks
          SET status = 'interrupted', error_message = 'Harness exited before task completion', ended_at = ?
-         WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval')`,
+         WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval') AND ${sessionFilter}`,
         [now],
       );
       this.db.run(
         `UPDATE background_processes
          SET status = 'exited', ended_at = ?
-         WHERE status = 'running'`,
+         WHERE status = 'running' AND ${sessionFilter}`,
         [now],
       );
       return res.changes;

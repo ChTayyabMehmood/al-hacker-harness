@@ -1,3 +1,4 @@
+import type { ApprovalHandler } from "../permissions/types.ts";
 import { realpathSync } from "node:fs";
 import type { HarnessRuntime } from "../runtime.ts";
 import type { RunOutcomeKind, RuntimeEvent } from "../events/types.ts";
@@ -14,6 +15,7 @@ export class ExternalTaskWorker {
     private readonly store: ExternalTaskStore,
     private readonly authorize: (task: ExternalTask) => Promise<boolean>,
     private readonly concurrency = 1,
+    private readonly approval?: (task: ExternalTask) => ApprovalHandler,
   ) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8)
       throw new Error("Invalid worker concurrency");
@@ -105,8 +107,20 @@ export class ExternalTaskWorker {
         (event: RuntimeEvent) => {
           if (event.kind === "run.started")
             this.store.updateActive(task.id, "running", "Agent started", event.runId);
-          else if (event.kind === "tool.started")
-            this.store.updateActive(task.id, "running", "Executing tool", event.runId);
+          else if (event.kind === "tool.started" && "toolName" in event.payload)
+            this.store.updateActive(
+              task.id,
+              "running",
+              `Executing ${event.payload.toolName}`,
+              event.runId,
+            );
+          else if (event.kind === "tool.completed" && "toolName" in event.payload)
+            this.store.updateActive(
+              task.id,
+              "running",
+              `Finished ${event.payload.toolName}`,
+              event.runId,
+            );
           else if (event.kind === "approval.requested")
             this.store.updateActive(
               task.id,
@@ -122,6 +136,7 @@ export class ExternalTaskWorker {
       const result = await this.runtime.submitTask({
         sessionId: task.session_id,
         prompt: task.objective,
+        approvalHandler: this.approval?.(task),
       });
       const status: Record<RunOutcomeKind, ExternalTaskStatus> = {
         completed: "completed",

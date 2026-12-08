@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added a persistent daemon with registered workspaces, restart recovery, scheduling, client credentials, and local approval management.
+- Added MCP stdio and Streamable HTTP server transports with twelve tools for submitting and managing persistent work, selecting projects, inspecting approvals, and using client-scoped memory.
+- Added persistent task, project, and approval controls to the CLI and Ink & Ember TUI.
+
 - Added worker shutdown that waits for active runs to terminate and persist their outcomes.
 
 - Fixed sandbox execution of approved binaries installed outside standard system paths by mounting only the executable read-only.

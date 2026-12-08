@@ -36,6 +36,7 @@ export interface ToolContext {
 }
 
 export interface ToolExecutionResult {
+  processTerminationConfirmed?: boolean;
   summary: string;
   outputText: string;
   exitCode?: number;

@@ -102,6 +102,7 @@ export interface RunResult {
   usage: UsageSnapshot;
   requestUsages?: ModelRequestUsageRecord[];
   verifiedWithCommands?: string[];
+  activeProcessesStopped?: boolean;
   errorCode?: string;
   errorMessage?: string;
   pendingApprovalId?: string;
@@ -212,6 +213,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
   const currentDepth = params.depth ?? 0;
   const changedFilesSet = new Set<string>();
   const verificationCommandsRan: string[] = [];
+  let activeProcessesStopped = true;
   let stepsExecuted = 0;
   let lastTextResponse = "";
 
@@ -230,6 +232,16 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
     summary: string,
     extra?: { errorCode?: string; errorMessage?: string; pendingApprovalId?: string },
   ): RunResult => {
+    const reason: unknown = params.signal.reason;
+    if (
+      outcome === "cancelled" &&
+      reason instanceof HarnessError &&
+      reason.code === "BUDGET_EXCEEDED"
+    ) {
+      outcome = "partial_limit";
+      summary = reason.message;
+      extra = { errorCode: reason.code, errorMessage: reason.message };
+    }
     const elapsedMs = Date.now() - startedAtMs;
     const changedFiles = [...changedFilesSet];
     const usage = usageTracker.snapshot();
@@ -269,7 +281,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           outcome: "cancelled",
           reason: sanitizedSummary,
           changedFiles,
-          activeProcessesStopped: true,
+          activeProcessesStopped,
           elapsedMs,
           usage,
         },
@@ -313,6 +325,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       summary: sanitizedSummary,
       changedFiles,
       verifiedWithCommands: verificationCommandsRan,
+      ...(outcome === "cancelled" ? { activeProcessesStopped } : {}),
       elapsedMs,
       steps: stepsExecuted,
       usage,
@@ -843,6 +856,8 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           },
           onAskUser: params.onAskUser,
         });
+
+        if (outcome.result?.processTerminationConfirmed === false) activeProcessesStopped = false;
 
         params.db.recordToolCallOutcome({
           toolCallId: tc.toolCallId,

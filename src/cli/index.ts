@@ -10,6 +10,9 @@ import { startInteractiveTui } from "../tui/app.tsx";
 import { runDoctorCommand } from "./commands/doctor.ts";
 import { executeHeadlessRun } from "./commands/run.ts";
 
+import { callDaemon } from "../service/client.ts";
+import { registerServiceCommands } from "./commands/service.ts";
+
 const program = new Command();
 
 program
@@ -751,29 +754,53 @@ mcpCmd
 const tasksCmd = program.command("tasks").description("Inspect delegated subagent tasks");
 tasksCmd
   .command("list")
-  .description("List delegated subagent tasks")
-  .option("--session <sessionId>", "Filter by session ID")
+  .description("List persistent tasks or delegated subagent tasks")
+  .option("--session <sessionId>", "Filter delegated work by session")
+  .option("--delegated", "List delegated subagent work")
+  .option("--client <id>", "Inspect tasks for an MCP client")
   .option("--json", "Emit JSON")
-  .action((opts: { session?: string; json?: boolean }) => {
-    const rt = new HarnessRuntime();
-    try {
-      const list = rt.listDelegatedTasks(opts.session);
-      if (opts.json) {
-        process.stdout.write(`${JSON.stringify(list)}\n`);
-      } else if (list.length === 0) {
-        process.stdout.write("No delegated tasks found.\n");
-      } else {
-        for (const t of list) {
-          process.stdout.write(
-            `${t.id}  [${t.status}]  ${t.subagent}  tokens=${t.tokensUsed}  ${t.objective}\n`,
-          );
+  .action(
+    async (opts: { session?: string; delegated?: boolean; json?: boolean; client?: string }) => {
+      if (!opts.session && !opts.delegated) {
+        const status = await callDaemon({ action: "status" }).catch(() => undefined);
+        if (status || opts.client) {
+          const result = await callDaemon({
+            action: "tool",
+            name: "list_tasks",
+            input: {},
+            asClient: opts.client,
+          });
+          process.stdout.write(`${JSON.stringify(result, null, opts.json ? undefined : 2)}\n`);
+          return;
         }
       }
-    } finally {
-      rt.close();
-    }
-  });
+      const rt = new HarnessRuntime();
+      try {
+        const list = rt.listDelegatedTasks(opts.session);
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify(list)}\n`);
+        } else if (list.length === 0) {
+          process.stdout.write("No delegated tasks found.\n");
+        } else {
+          for (const t of list) {
+            process.stdout.write(
+              `${t.id}  [${t.status}]  ${t.subagent}  tokens=${t.tokensUsed}  ${t.objective}\n`,
+            );
+          }
+        }
+      } finally {
+        rt.close();
+      }
+    },
+  );
+
+registerServiceCommands(program, mcpCmd, tasksCmd);
 
 if (import.meta.main) {
-  await program.parseAsync(process.argv);
+  try {
+    await program.parseAsync(process.argv);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : "Command failed"}\n`);
+    process.exitCode = 1;
+  }
 }

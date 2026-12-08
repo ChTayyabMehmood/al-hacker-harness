@@ -17,6 +17,8 @@ import type { HarnessRuntime } from "../core/runtime.ts";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
 import { createLogger } from "../infrastructure/logging/logger.ts";
 import { runSubprocess } from "../infrastructure/process/runner.ts";
+import { callDaemon } from "../service/client.ts";
+import type { LocalRequest } from "../service/protocol.ts";
 import { ConversationView } from "./components/ConversationView.tsx";
 import { StatusLine } from "./components/StatusLine.tsx";
 import { WelcomeView } from "./components/WelcomeView.tsx";
@@ -289,6 +291,7 @@ export function AppShell({
     [pushSystemMessage, runtime],
   );
 
+  const serviceProject = useRef<string | undefined>(undefined);
   const openOverlayForCommand = useCallback(
     async (cmd: string, args = "") => {
       const s = stateRef.current;
@@ -433,12 +436,74 @@ export function AppShell({
           return;
         }
         case "/tasks":
-          setOverlay({
-            kind: "tasks",
-            tasks: runtime.listDelegatedTasks(s.sessionId),
-            selectedIdx: 0,
-          });
+        case "/projects":
+        case "/approvals":
+        case "/daemon": {
+          const [action, item, ...remaining] = args.trim().split(/\s+/);
+          if (
+            cmd === "/tasks" &&
+            (action === "delegated" ||
+              (!action && !(await callDaemon({ action: "status" }).catch(() => undefined))))
+          ) {
+            setOverlay({
+              kind: "tasks",
+              tasks: runtime.listDelegatedTasks(s.sessionId),
+              selectedIdx: 0,
+            });
+            return;
+          }
+          try {
+            let request: LocalRequest;
+            if (cmd === "/daemon") request = { action: "status" };
+            else if (cmd === "/projects") {
+              request =
+                action === "add" && item
+                  ? {
+                      action: "add_project",
+                      project: { id: item, name: item, path: remaining.join(" ") },
+                    }
+                  : action === "select"
+                    ? { action: "tool", name: "select_project", input: { project: item } }
+                    : { action: "tool", name: "list_projects", input: {} };
+            } else if (cmd === "/approvals") {
+              request =
+                (action === "allow" || action === "deny") && item
+                  ? { action: "decide", approvalId: item, allow: action === "allow" }
+                  : { action: "approvals" };
+            } else if (action === "submit") {
+              request = {
+                action: "tool",
+                name: "submit_task",
+                input: {
+                  objective: [item, ...remaining].join(" "),
+                  project: serviceProject.current,
+                },
+              };
+            } else if (action === "continue") {
+              request = {
+                action: "tool",
+                name: "continue_task",
+                input: { taskId: item, objective: remaining.join(" ") },
+              };
+            } else if (action === "status" || action === "result" || action === "cancel") {
+              const name = {
+                status: "get_task_status",
+                result: "get_task_result",
+                cancel: "cancel_task",
+              }[action] as "get_task_status" | "get_task_result" | "cancel_task";
+              request = { action: "tool", name, input: { taskId: item }, asClient: remaining[0] };
+            } else {
+              request = { action: "tool", name: "list_tasks", input: {}, asClient: item };
+            }
+            const result = await callDaemon(request);
+            if (cmd === "/projects" && action === "select" && typeof result.project === "string")
+              serviceProject.current = result.project;
+            pushSystemMessage(JSON.stringify(result, null, 2));
+          } catch (error) {
+            pushSystemMessage(error instanceof Error ? error.message : String(error), "error");
+          }
           return;
+        }
         case "/skills":
           setOverlay({
             kind: "skills",
@@ -464,6 +529,11 @@ export function AppShell({
           setOverlay({ kind: "tools", tools: runtime.listTools(s.profile), selectedIdx: 0 });
           return;
         case "/mcp":
+          if (args.trim() === "status") {
+            const status = await callDaemon({ action: "status" }).catch(() => ({ running: false }));
+            pushSystemMessage(JSON.stringify(status, null, 2));
+            return;
+          }
           setOverlay({
             kind: "mcp",
             servers: runtime.mcp.listServers(),

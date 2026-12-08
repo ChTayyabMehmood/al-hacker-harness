@@ -262,6 +262,7 @@ export class ToolRegistry {
 }
 
 export interface ToolExecutorHooks {
+  restrictToWorkspace?: boolean;
   onBeforeMutate?: (
     sessionId: string,
     runId: string,
@@ -478,6 +479,48 @@ export class ToolExecutor {
     };
 
     let evaluation = this.permissions.evaluate(permRequest);
+    const managedPaths = this.hooks?.restrictToWorkspace
+      ? [rawPath, ...extraPaths]
+          .filter((path) => path !== undefined)
+          .map((path) => ({ path, ...resolveCanonicalTarget(path, input.workspaceRoot) }))
+      : [];
+    const workspaceStillMatches = () =>
+      managedPaths.every((target) => {
+        const current = resolveCanonicalTarget(target.path, input.workspaceRoot);
+        return current.insideWorkspace && current.canonicalPath === target.canonicalPath;
+      });
+
+    if (this.hooks?.restrictToWorkspace && evaluation.decision !== "deny") {
+      const paths = [rawPath, ...extraPaths].filter((path) => path !== undefined);
+      if (
+        paths.some((path) => !resolveCanonicalTarget(path, input.workspaceRoot).insideWorkspace)
+      ) {
+        evaluation = {
+          ...evaluation,
+          decision: "deny",
+          reason: "Managed tasks are confined to the registered workspace",
+        };
+      } else if (
+        effectiveCategory === "write" ||
+        effectiveCategory === "delete" ||
+        effectiveCategory === "execute"
+      ) {
+        if (input.mode === "plan") {
+          evaluation = {
+            ...evaluation,
+            decision: "deny",
+            reason: "Managed plan projects are read-only",
+          };
+        } else {
+          evaluation = {
+            ...evaluation,
+            decision: "ask",
+            reason: "Managed task requires local operator approval",
+            canApproveSession: false,
+          };
+        }
+      }
+    }
 
     if (evaluation.decision === "deny") {
       const durationMs = Date.now() - startMs;
@@ -679,7 +722,9 @@ export class ToolExecutor {
       }
 
       // Re-validate after approval before execution to catch any stale/changed state.
-      const recheck = this.permissions.evaluate(permRequest);
+      const recheck = workspaceStillMatches()
+        ? this.permissions.evaluate(permRequest)
+        : { decision: "deny", reason: "The approved workspace target changed before execution" };
       if (recheck.decision === "deny") {
         const durationMs = Date.now() - startMs;
         this.events.emit(

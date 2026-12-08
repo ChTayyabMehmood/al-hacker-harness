@@ -3,8 +3,23 @@ import { relative, resolve } from "node:path";
 import { z } from "zod";
 import { isProbablyBinary } from "../../../infrastructure/filesystem/safe-io.ts";
 import { runSubprocess } from "../../../infrastructure/process/runner.ts";
-import { resolveCanonicalTarget } from "../../permissions/engine.ts";
+import { isSensitiveTarget, resolveCanonicalTarget } from "../../permissions/engine.ts";
 import type { ToolDefinition } from "../types.ts";
+
+const SENSITIVE_GLOBS = [
+  "**/.env",
+  "**/.env.*",
+  "**/credentials.json",
+  "**/.npmrc",
+  "**/.pypirc",
+  "**/.netrc",
+  "**/id_rsa",
+  "**/id_ed25519",
+  "**/id_ecdsa",
+  "**/.ssh/**",
+  "**/.aws/**",
+  "**/.gnupg/**",
+];
 
 const IGNORED_DIRS = ["node_modules", ".git", "dist", "build", "coverage", ".next"];
 
@@ -44,6 +59,7 @@ export const grepTool: ToolDefinition<z.infer<typeof GrepInputSchema>> = {
       if (input.include) {
         args.push("--glob", input.include);
       }
+      for (const pattern of SENSITIVE_GLOBS) args.push("--iglob", `!${pattern}`);
       if (input.literal) args.push("--fixed-strings");
       if (!input.caseSensitive) args.push("--ignore-case");
       args.push("--", input.pattern, resolved.canonicalPath);
@@ -101,9 +117,11 @@ export const grepTool: ToolDefinition<z.infer<typeof GrepInputSchema>> = {
       if (IGNORED_DIRS.some((d) => norm.startsWith(`${d}/`) || norm.includes(`/${d}/`))) continue;
       const abs = resolve(resolved.canonicalPath, rel);
       try {
-        const st = statSync(abs);
+        const target = resolveCanonicalTarget(abs, ctx.workspaceRoot);
+        if (!target.insideWorkspace || isSensitiveTarget(target.canonicalPath)) continue;
+        const st = statSync(target.canonicalPath);
         if (st.size > 512_000) continue;
-        const buf = readFileSync(abs);
+        const buf = readFileSync(target.canonicalPath);
         if (isProbablyBinary(buf)) continue;
         const lines = buf.toString("utf8").split(/\r?\n/);
         const displayPath = relative(ctx.workspaceRoot, abs).replace(/\\/g, "/");

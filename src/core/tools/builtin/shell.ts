@@ -86,6 +86,7 @@ export function createShellTool(
             : "cancelled; process termination unconfirmed",
           outputText: res.combinedOutput || "Command cancelled.",
           exitCode: res.exitCode || 130,
+          processTerminationConfirmed: res.terminationVerified,
         };
       }
 
@@ -94,6 +95,7 @@ export function createShellTool(
           summary: `timed out after ${input.timeoutMs}ms`,
           outputText: res.combinedOutput || `Timed out after ${input.timeoutMs}ms`,
           exitCode: res.exitCode || 124,
+          processTerminationConfirmed: res.terminationVerified,
         };
       }
 

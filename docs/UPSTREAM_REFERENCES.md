@@ -66,3 +66,10 @@ All upstream code and design patterns listed below were inspected directly from 
 - **Purpose:** Eliminate OpenTUI console-overlay bleed (`openConsoleOnError: false`, `consoleMode: "disabled"`, `autoFocus: false`, console redirection to `logs/tui.log`), scrollbox overlap (`minHeight: 0`, `viewportOptions.paddingRight`, `contentOptions.layoutMode: "list"`), controlled-input cursor/echo corruption (uncontrolled `<textarea>` composer), default `build` execution mode with explicit external-directory approvals (`resolveCanonicalTarget` tilde expansion + `mkdir` on Coding/Personal), directory-capable paginated `read`, `grep` `include` glob filter, and `alhacker mcp import` for `opencode.json` (`trusted=false` by default).
 - **Reuse approach:** Adapted into ALHACKER's standalone React + OpenTUI shell (`src/tui/`), permission/tool layer (`src/core/`), and MCP importer (`src/core/mcp/importer.ts`) while retaining Ink & Ember branding, SQLite persistence, Personal assistant, Memory, Scheduler, and `src/core/` isolation.
 - **Relevant tests:** `tests/unit/p0-permissions.test.ts`, `tests/unit/opencode-parity.test.ts`, `tests/e2e/pty-ui.test.tsx`.
+
+
+### Persistent service references
+
+- The existing MCP client and MCP service use the official [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) transports. The server builds against the repository's pinned version.
+- OpenCode documents separating tool permissions from server connection state in its [MCP guide](https://opencode.ai/docs/mcp-servers). The managed runtime scopes its tool catalog and evaluates invocations independently.
+- OpenClaw documents returning from an automation trigger after durable acceptance in its [automation CLI guide](https://docs.openclaw.ai/cli/cron). ALHACKER uses its own SQLite task store and existing scheduler for that lifecycle. No upstream source was copied for this service.

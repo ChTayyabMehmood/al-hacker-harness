@@ -16,6 +16,9 @@ export type CanonicalSlashCommand =
   | "/undo"
   | "/fork"
   | "/tasks"
+  | "/projects"
+  | "/approvals"
+  | "/daemon"
   | "/skills"
   | "/commands"
   | "/tools"
@@ -119,7 +122,25 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
   {
     command: "/tasks",
     aliases: [],
-    description: "Inspect delegated subagent tasks & lifecycle",
+    description: "Inspect, submit, continue or cancel persistent tasks",
+    available: true,
+  },
+  {
+    command: "/projects",
+    aliases: [],
+    description: "List or select registered daemon projects",
+    available: true,
+  },
+  {
+    command: "/approvals",
+    aliases: [],
+    description: "Review or decide persistent task approvals",
+    available: true,
+  },
+  {
+    command: "/daemon",
+    aliases: [],
+    description: "Inspect daemon and MCP server status",
     available: true,
   },
   {

@@ -8,6 +8,7 @@ import {
   ScriptedMockProvider,
   TaskScheduler,
 } from "../../src/index.ts";
+import { HarnessDatabase } from "../../src/infrastructure/database/sqlite.ts";
 
 describe("Phase 8: Persistent Scheduler (SCH01)", () => {
   const dirs: string[] = [];
@@ -98,4 +99,39 @@ describe("Phase 8: Persistent Scheduler (SCH01)", () => {
     expect(tasksAfter.find((t) => t.id === tMutating.id)?.enabled).toBe(false);
     rt2.close();
   });
+});
+
+test("queuing a due one-shot schedule records the durable task once and disables future firings", () => {
+  const saved = new HarnessDatabase(":memory:");
+  try {
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const scheduler = new TaskScheduler(saved, { nowFn: () => now });
+    const task = scheduler.createTask({
+      name: "Report",
+      prompt: "Write report",
+      schedule: "once:1s",
+      timezone: "UTC",
+      workspaceRoot: "/tmp",
+      profile: "coding",
+      mode: "build",
+    });
+    now += 1000;
+    let calls = 0;
+    scheduler.queueDue((entry) => {
+      expect(entry.id).toBe(task.id);
+      calls++;
+      return { taskId: "task_queued", sessionId: "session_queued" };
+    });
+    scheduler.queueDue(() => {
+      throw new Error("Schedule fired twice");
+    });
+    expect(calls).toBe(1);
+    expect(scheduler.listHistory(task.id)[0]).toMatchObject({
+      id: "task_queued",
+      outcome: "queued",
+    });
+    expect(scheduler.listTasks()[0]?.enabled).toBe(false);
+  } finally {
+    saved.close();
+  }
 });

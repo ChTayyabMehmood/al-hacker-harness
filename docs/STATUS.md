@@ -1,17 +1,16 @@
 # Implementation status
 
-Updated: 2026-12-08T14:52:00+05:00
-Branch / commit: main (usability improvements, token optimization, Personal capabilities, MCP & 10/10 live qualification complete)
-Target: Standalone Coding & Personal Agent Harness — Token Efficiency, Behavioral Parity, Desktop/Playwright Execution & Verification
-Current task: All code, test, build, MCP, OpenCode comparison, and 10-check live qualification slices verified cleanly.
+Updated 2026-12-08.
 
-## Persistent execution — in progress
+## Persistent execution and MCP — verified on Linux x64
 
-- The coding workflow failed at parent commit `2b4cdf9` as well as `ddeecb0`: runtime events showed bubblewrap could not find the approved Bun executable under the home directory. The sandbox now mounts the resolved executable file read-only, without mounting its parent directory. The coding workflow and a focused sandbox regression pass.
-- The internal external task worker claims persistent tasks, revalidates authorization through an injected callback and checks frozen session settings, executes through `HarnessRuntime`, projects runtime events, persists results and propagates cancellation. Tests exercise asynchronous execution, cancellation and rejected authorization with a mock provider. Runtime budgets and the central permission engine remain in use; a headless approval-required outcome is paused, not auto-approved.
-- Worker shutdown can now await active runtime termination and persisted cancellation before closing the database. The shutdown regression passes.
-- This worker is **not wired to a daemon or external MCP server**. Exclusive service ownership, startup recovery orchestration, registered workspaces, client authentication and authorization, durable interactive approvals, cross-interface workspace coordination, CLI/TUI integration, full MCP tools and transport remain unimplemented. The authorization callback is a service integration point, not a finished policy system. No external execution service is enabled.
-- `bun test` passed 103 tests with one live test skipped, including the authorization and shutdown regressions; the security suite, format, lint and typecheck passed. Build and executable compilation passed but do not yet include a service entry point. No paid live model test was run.
+- SQLite migration 6 adds project registration and aliases, client identities and grants, managed session ownership, persistent approvals, and local audit records. The daemon uses the existing queue, worker, runtime, scheduler, and session store. It coordinates registered workspace execution with local Build runs, claims one task at a time, and waits for active work to stop during shutdown.
+- Both official SDK MCP transports expose twelve task, project, approval, system, and memory tools. Submissions return a durable ID. Progress is derived from runtime events and persisted model and tool records. Result retrieval includes partial changes and artifact references. Cancellation and explicit continuation operate on the same persistent session. Startup resumes queued tasks and marks claimed work interrupted without replaying uncertain effects.
+- A separate daemon process and independent SDK clients verified authenticated Streamable HTTP and stdio discovery, immediate submission acknowledgement, idempotent retry, cross-client task and memory isolation, local-only tool approval, a real file read and write, result retrieval, session continuation, cancellation, credential rotation, duplicate daemon rejection, and recovery after a forced process exit. The test opened the real TUI in a PTY, confirmed daemon status, exited the TUI, and completed the work while the daemon remained running.
+- Final automated check recorded 105 passes, one opt-in live-provider skip, and zero failures from `bun test`. The seven security checks, formatting, lint, TypeScript checking, bundle build, and standalone executable compilation passed. The compiled CLI started a detached daemon, registered and selected a workspace, queried MCP state, and shut it down. No paid API test was run.
+- The managed tool set is scoped to authorized workspace work. Shell requires explicit strict bubblewrap configuration and an operator approval per command. Host desktop, third-party MCP execution, subagents, and outbound web tools remain on the local runtime. Streamable HTTP binds to loopback and uses provisioned bearer credentials. Non-Linux daemon behavior and live model inference through the service remain unverified.
+
+See [Persistent execution and MCP](PERSISTENT_EXECUTION.md) for setup and command examples. The prior qualification evidence below is historical.
 
 ## Baseline & Work Completed (`cbc8a8c` -> current)
 1. **Workstreams 1–8 (`cbc8a8c`), P0 Stabilization (`8211b9b`), OpenCode Parity (`69fe1ad`):** Complete core runtime, 20 provider presets + custom OpenAI-compatible/Anthropic/Gemini/local adapters, hardened OpenTUI Ink & Ember TUI with uncontrolled multiline `<textarea>` and key-collision-free `MarkdownText`, `build` default mode (`coding`), `read` pagination/`offset`/`limit`, `grep` `include` globs, `apply_patch`, `LspManager`, Turn Checkpoints (`/undo`, `/fork`), `opencode.json` MCP importer, and 100-task benchmark.

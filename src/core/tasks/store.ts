@@ -19,6 +19,7 @@ export interface ExternalTask {
   owner: string;
   request_key: string | null;
   objective: string;
+  continued_from: string | null;
   session_id: string;
   workspace_root: string;
   profile: string;
@@ -38,7 +39,13 @@ export interface ExternalTask {
 export class ExternalTaskStore {
   constructor(private readonly database: HarnessDatabase) {}
 
-  submit(owner: string, objective: string, sessionId: string, requestKey?: string): ExternalTask {
+  submit(
+    owner: string,
+    objective: string,
+    sessionId: string,
+    requestKey?: string,
+    continuedFrom?: string,
+  ): ExternalTask {
     if (!owner.trim() || !objective.trim() || (requestKey !== undefined && !requestKey.trim())) {
       throw new Error("Owner, objective and any request key must be nonempty");
     }
@@ -53,7 +60,11 @@ export class ExternalTaskStore {
           )
           .get(owner, requestKey);
         if (existing) {
-          if (existing.objective !== objective || existing.session_id !== session.id) {
+          if (
+            existing.objective !== objective ||
+            existing.session_id !== session.id ||
+            existing.continued_from !== (continuedFrom ?? null)
+          ) {
             throw new Error("Request key was already used for a different task");
           }
           return existing;
@@ -63,8 +74,8 @@ export class ExternalTaskStore {
       const id = `task_${randomUUID()}`;
       db.run(
         `INSERT INTO external_tasks (id, owner, request_key, objective, session_id, workspace_root,
-         profile, mode, provider_id, model_id, status, activity, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'Queued', ?, ?)`,
+         profile, mode, provider_id, model_id, status, activity, created_at, updated_at, continued_from)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'Queued', ?, ?, ?)`,
         [
           id,
           owner,
@@ -78,6 +89,7 @@ export class ExternalTaskStore {
           session.modelId,
           now,
           now,
+          continuedFrom ?? null,
         ],
       );
       this.appendEvent(id, "queued", "Queued", now);
@@ -169,7 +181,7 @@ export class ExternalTaskStore {
         .all();
       const queued = db
         .query<ExternalTask, []>(
-          "SELECT * FROM external_tasks WHERE status = 'queued' ORDER BY created_at, id",
+          "SELECT * FROM external_tasks WHERE status = 'queued' ORDER BY created_at, rowid",
         )
         .all();
       const contains = (root: string, path: string): boolean => {

@@ -40,6 +40,10 @@ bun run src/cli/index.ts skills list
 bun run src/cli/index.ts schedule list
 ```
 
+## Persistent execution
+
+Run `alhacker daemon start` for background execution. Register projects and grant MCP clients access using the [persistent execution guide](docs/PERSISTENT_EXECUTION.md).
+
 ## Documentation
 - [PLAN.md](PLAN.md) — Authoritative implementation roadmap and scope
 - [AGENTS.md](AGENTS.md) — Coding agent conventions and skills

@@ -370,7 +370,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
       await setup.renderOnce();
     });
 
-    // 1. Typing '/' shows /connect highlighted on row 0 plus 1-8 of 20 indicator.
+    // 1. Typing '/' shows /connect highlighted on row 0 plus the eight-row window indicator.
     await act(async () => {
       setup.mockInput.pressKey("/");
       await new Promise((r) => setTimeout(r, 20));
@@ -380,7 +380,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     });
     const slashFrame = setup.captureCharFrame();
     expect(slashFrame).toContain("❯ /connect");
-    expect(slashFrame).toContain("1–8 of 26");
+    expect(slashFrame).toContain("1–8 of 29");
 
     // 2. Single Down arrow immediately highlights /providers.
     await act(async () => {

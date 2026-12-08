@@ -95,7 +95,8 @@ Config (`~/.alhacker/config.jsonc`):
     "trustedWorkspaceWrites": true,
     "trustedWorkspaceCommands": true,
     "trustedMcpServers": true,
-    "trustedDesktopActions": true
+    "trustedDesktopActions": true,
+    "trustedWebTools": true
   }
 }
 ```
@@ -105,7 +106,8 @@ What it does:
 - allows non-destructive writes whose canonical target is inside the active workspace;
 - allows `shell` commands classified as ordinary workspace execution, excluding external absolute paths, home references, redirection, `rm`/`mv`/`chmod`/similar mutations, `git clean/reset --hard/checkout --`, network/package commands and sensitive credential/harness-private references;
 - allows calls to already-trusted local MCP servers (for example Playwright);
-- allows `launch_app`, `open_url`, `media_control`.
+- allows `launch_app`, `open_url`, `media_control`;
+- allows read-only built-in web tools (`web_fetch`, `web_search`, `weather`) when enabled.
 
 What it never does:
 
@@ -170,14 +172,15 @@ Automated:
 - `bun run format:check` — pass
 - `bun run lint` — pass
 - `bun run typecheck` — pass
-- `bun test` — 135 pass, 1 opt-in skip, 0 fail (39 files)
+- `bun test` — 136 pass, 1 opt-in skip, 0 fail (39 files)
 - `bun run test:security` — 8 pass, 0 fail
 - `bun run test:e2e` — 13 pass, 0 fail
 - `bun run build` — 480 modules bundled
 - `bun run doctor` — pass
 - Studio: `bun run typecheck`, `bun test tests` — 11 pass
-- New regression suite `tests/unit/unified-agent.test.ts` — 12 pass (unified visibility, plan isolation, trust policy, credential-command blocking, memory, schedules, output preview, automation/background gateways, OpenCode fake-process parsing/cancellation)
+- New regression suite `tests/unit/unified-agent.test.ts` — 13 pass (unified visibility, plan isolation, trust policy, credential-command blocking, trusted web tools, memory, schedules, output preview, automation/background gateways, OpenCode fake-process parsing/cancellation)
 - `tests/integration/external-task-worker.test.ts` — 4 pass, including workspace-lock defer/retry
+- Studio API verification: travel research completed with source-backed fares; computer inspection completed; `mkdir` approval approved and the folder verified on disk.
 
 Live unified sessions (`deepseek-flash`):
 
@@ -203,7 +206,18 @@ Automation daemon:
 - application-event automation created and emitted; daemon executed the managed task; history `completed` and notification recorded; temporary automation cancelled.
 - unified agent created a schedule/automation through the real tools, verified by `automation_manage` and direct SQLite read.
 
-## 9. Known limitations
+## 9. Studio compatibility
+
+Studio now:
+- filters deleted demo workspaces from the project picker and recreates missing Studio-managed workspaces when selected;
+- validates the selected harness project instead of keeping a stale id;
+- routes web/browser research and general questions to the local ALHACKER Personal runtime (`web_fetch` first, Playwright for interactive pages) rather than forcing them through OpenCode or the workspace-only daemon queue;
+- keeps coding tasks on ALHACKER Native or OpenCode, with a visible warning when a non-coding task is explicitly selected for OpenCode;
+- shows actual local/daemon/OpenCode statuses and results in the existing Studio pages.
+
+See [studio/DEMO.md](../studio/DEMO.md) for the teacher demonstration flow.
+
+## 10. Known limitations
 
 - Linux x64 verified; native Windows/macOS runtime remains untested.
 - `bwrap` is unavailable on the verification host (kernel uid-map denial), so host execution uses path + approval guardrails and honest unsandboxed disclosure.
@@ -213,7 +227,7 @@ Automation daemon:
 - Document creation supports Markdown, JSON, CSV and plain text; PDF/binary office formats are not promised.
 - Live cloud benchmarking of a large task suite remains opt-in to conserve API credits.
 
-## 10. Demonstration script
+## 11. Demonstration script
 
 ```sh
 cd ~/Desktop/alhacker-harness

@@ -201,14 +201,23 @@ export function App() {
       setTasks(taskRes.tasks);
       setHarnessProjects(projRes.harnessProjects);
       setDemoWorkspaces(projRes.demoWorkspaces);
-      if ("selectedHarnessProject" in projRes && projRes.selectedHarnessProject) {
-        setSelectedProjectId((prev) => prev ?? projRes.selectedHarnessProject);
-      } else if (projRes.harnessProjects[0]) {
-        setSelectedProjectId((prev) => prev ?? projRes.harnessProjects[0]!.id);
-      }
-      if (projRes.demoWorkspaces[0]?.path) {
-        setSelectedWorkspacePath((prev) => prev ?? projRes.demoWorkspaces[0]!.path);
-      }
+      setSelectedProjectId((prev) => {
+        const ids = new Set(projRes.harnessProjects.map((project) => project.id));
+        if (prev && ids.has(prev)) return prev;
+        const preferred =
+          "selectedHarnessProject" in projRes ? projRes.selectedHarnessProject : undefined;
+        if (preferred && ids.has(preferred)) return preferred;
+        return projRes.harnessProjects[0]?.id;
+      });
+      setSelectedWorkspacePath((prev) => {
+        const paths = new Set(
+          projRes.demoWorkspaces
+            .map((workspace) => workspace.path)
+            .filter((path): path is string => Boolean(path)),
+        );
+        if (prev && paths.has(prev)) return prev;
+        return projRes.demoWorkspaces[0]?.path;
+      });
       setApprovals(appRes.approvals);
       setAutomations(autoRes.automations);
       setWorkflows(autoRes.workflows);

@@ -24,6 +24,9 @@ const COMPLEX_CODING_RE =
 const SIMPLE_CODING_RE =
   /\b(fix (?:the )?bug|find and fix|analyze (?:my |this )?project|explain|read|check|debug|type error|lint)\b/i;
 
+const WEB_RESEARCH_RE =
+  /\b(travel|trip|itinerary|bus|train|flight|airline|hotel|ticket|fare|cheapest|cheap (?:bus|train|flight|hotel|ticket)|near me|restaurant|weather|news|latest news|search the web|web search|browse the web|look up .* online|current (?:price|schedule|fare)|compare .* (?:fare|price|schedule|ticket))\b/i;
+
 export function routeTask(ctx: RoutingContext): RouteDecision {
   const prompt = ctx.objective.trim();
   const isLocalComputerQuery = LOCAL_COMPUTER_INFO_RE.test(prompt);
@@ -31,6 +34,8 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
   const isPersonal = PERSONAL_RE.test(prompt);
   const isComplexCoding = COMPLEX_CODING_RE.test(prompt) || (prompt.length > 260 && !isAutomation);
   const isSimpleCoding = SIMPLE_CODING_RE.test(prompt);
+  const isWebResearch =
+    WEB_RESEARCH_RE.test(prompt) && !isAutomation && !isComplexCoding && !isSimpleCoding;
 
   if (ctx.requestedEngine === "opencode") {
     if (!ctx.openCodeAvailable) {
@@ -41,6 +46,19 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
         reason: "OpenCode binary unavailable; falling back to ALHACKER Harness.",
         uncertain: true,
         requiresWritableWorkspace: true,
+      };
+    }
+    if (isLocalComputerQuery || isWebResearch) {
+      return {
+        requested: "opencode",
+        engine: "alhacker",
+        channel: "alhacker-local",
+        harnessProfile: "personal",
+        harnessMode: isWebResearch ? "build" : "plan",
+        reason:
+          "OpenCode is a software-engineering specialist; this general task was routed to the local ALHACKER runtime with browser/MCP access.",
+        uncertain: true,
+        requiresWritableWorkspace: false,
       };
     }
     return {
@@ -54,14 +72,16 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
   }
 
   if (ctx.requestedEngine === "alhacker") {
-    if (isLocalComputerQuery && !isAutomation) {
+    if (isLocalComputerQuery || isWebResearch) {
       return {
         requested: "alhacker",
         engine: "alhacker",
         channel: "alhacker-local",
         harnessProfile: "personal",
-        harnessMode: "plan",
-        reason: "ALHACKER local Personal runtime provides detailed host CPU/RAM/disk/OS inspection.",
+        harnessMode: isWebResearch ? "build" : "plan",
+        reason: isWebResearch
+          ? "Browser/web research routed to the local ALHACKER Personal runtime with Playwright/MCP access."
+          : "ALHACKER local runtime selected for host inspection.",
         uncertain: false,
         requiresWritableWorkspace: false,
       };
@@ -88,14 +108,16 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
     };
   }
 
-  if (isLocalComputerQuery) {
+  if (isLocalComputerQuery || isWebResearch) {
     return {
       requested: "auto",
       engine: "alhacker",
       channel: "alhacker-local",
       harnessProfile: "personal",
-      harnessMode: "plan",
-      reason: "Host hardware, OS, and desktop inspection routed to ALHACKER Personal runtime.",
+      harnessMode: isWebResearch ? "build" : "plan",
+      reason: isWebResearch
+        ? "Web/browser research routed to the local ALHACKER Personal runtime with browser/MCP access."
+        : "Host inspection routed to the local ALHACKER runtime.",
       uncertain: false,
       requiresWritableWorkspace: false,
     };
@@ -149,8 +171,11 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
   return {
     requested: "auto",
     engine: "alhacker",
-    channel: "alhacker-mcp",
-    reason: "General task routed to ALHACKER native harness by default.",
+    channel: "alhacker-local",
+    harnessProfile: "personal",
+    harnessMode: "build",
+    reason:
+      "General task routed to the local ALHACKER Personal runtime; no coding specialist or daemon project is required.",
     uncertain: false,
     requiresWritableWorkspace: false,
   };

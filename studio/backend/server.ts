@@ -233,9 +233,19 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
   app.get("/api/projects", async (c) => {
     const data = await orchestrator.listAllProjects();
     const mcpStatus = orchestrator.mcp.getStatus();
+    const settings = orchestrator.getSettings();
+    const harnessIds = new Set(data.harnessProjects.map((project) => project.id));
+    let selected =
+      mcpStatus.selectedProject ?? settings.preferredProjectId ?? data.harnessProjects[0]?.id;
+    if (!selected || !harnessIds.has(selected)) {
+      selected = data.harnessProjects[0]?.id;
+    }
+    if (selected && selected !== settings.preferredProjectId) {
+      orchestrator.saveSettings({ preferredProjectId: selected });
+    }
     return c.json({
       ...data,
-      selectedHarnessProject: mcpStatus.selectedProject ?? orchestrator.getSettings().preferredProjectId,
+      selectedHarnessProject: selected,
     });
   });
 

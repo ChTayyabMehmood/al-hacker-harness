@@ -217,6 +217,7 @@ export class HarnessRuntime {
             trustedWorkspaceCommands: this.config.permissions.trustedWorkspaceCommands,
             trustedMcpServers: this.config.permissions.trustedMcpServers,
             trustedDesktopActions: this.config.permissions.trustedDesktopActions,
+            trustedWebTools: this.config.permissions.trustedWebTools,
           },
     );
     this.providers = new ProviderRegistry();
@@ -303,7 +304,9 @@ export class HarnessRuntime {
       this.tools.register(datetimeTool);
       this.tools.register(webFetchTool);
       this.tools.register(createWeatherTool(this.config));
-      this.tools.register(createWebSearchTool(this.config));
+      if (this.config.tools.webSearch.enabled) {
+        this.tools.register(createWebSearchTool(this.config));
+      }
       this.tools.register(processListTool);
       this.tools.register(processKillTool);
       this.tools.register(openUrlTool);

@@ -203,12 +203,14 @@ export const HarnessConfigSchema = z.object({
       trustedWorkspaceCommands: z.boolean().default(false),
       trustedMcpServers: z.boolean().default(false),
       trustedDesktopActions: z.boolean().default(false),
+      trustedWebTools: z.boolean().default(false),
     })
     .default({
       trustedWorkspaceWrites: false,
       trustedWorkspaceCommands: false,
       trustedMcpServers: false,
       trustedDesktopActions: false,
+      trustedWebTools: false,
     }),
   delegation: z
     .object({

@@ -384,6 +384,78 @@ export class LocalOperatorAdapter {
   }
 
   /**
+   * Local unified execution for Studio. This runs the same ALHACKER runtime
+   * used by the terminal (browser/MCP, system tools, memory, docs, coding)
+   * rather than forcing every task through the workspace-only daemon queue.
+   */
+  async runLocalUnified(input: {
+    prompt: string;
+    cwd: string;
+    profile?: "unified" | "personal";
+    mode?: "plan" | "build";
+    sessionId?: string;
+  }): Promise<{
+    runId: string;
+    sessionId: string;
+    outcome: string;
+    summary: string;
+    elapsedMs: number;
+    steps: number;
+    usage?: {
+      inputTokens: number;
+      outputTokens: number;
+      cachedInputTokens: number;
+      reasoningTokens: number;
+      totalTokens: number;
+    };
+    errorMessage?: string;
+  }> {
+    const args = [
+      "run",
+      input.prompt,
+      "--agent",
+      input.profile ?? "unified",
+      "--mode",
+      input.mode ?? "build",
+      "--cwd",
+      input.cwd,
+      "--json",
+    ];
+    if (input.sessionId) args.push("--session", input.sessionId);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await this.runCliJson<{
+        runId: string;
+        sessionId: string;
+        outcome: string;
+        summary: string;
+        elapsedMs: number;
+        steps: number;
+        usage?: {
+          inputTokens: number;
+          outputTokens: number;
+          cachedInputTokens: number;
+          reasoningTokens: number;
+          totalTokens: number;
+        };
+        errorMessage?: string;
+      }>(args, 300_000, input.cwd, "personal");
+      if (
+        res.outcome === "failed" &&
+        res.steps === 0 &&
+        res.errorMessage &&
+        isSqliteLockError(res.errorMessage) &&
+        attempt === 0
+      ) {
+        await Bun.sleep(300);
+        continue;
+      }
+      return res;
+    }
+    return this.runCliJson(args, 300_000, input.cwd, "personal");
+  }
+
+  /**
    * Narrowly scoped local headless execution for read-only Personal capabilities
    * (such as full CPU/RAM/disk `system_info` when prompt routes to `alhacker-local`).
    * Always enforces `mode=plan` or headless `approvalHandler: undefined` (zero approval bypass).

@@ -123,6 +123,7 @@ export interface PermissionPolicy {
   trustedWorkspaceCommands: boolean;
   trustedMcpServers: boolean;
   trustedDesktopActions: boolean;
+  trustedWebTools: boolean;
 }
 
 const DESKTOP_TARGET_PREFIXES = ["open_url", "launch_app", "media_control"];
@@ -229,6 +230,21 @@ export class PermissionEngine {
         decision: "allow",
         reason: "Trusted local MCP server execution (operator policy)",
         scope: "trusted-mcp",
+        ruleKey,
+        canApproveSession: false,
+      };
+    }
+
+    // 3a2. Read-only built-in web tools under the explicit local web policy.
+    if (
+      this.policy?.trustedWebTools &&
+      req.category === "network" &&
+      (req.toolName === "web_fetch" || req.toolName === "web_search" || req.toolName === "weather")
+    ) {
+      return {
+        decision: "allow",
+        reason: "Trusted read-only web tool (operator policy)",
+        scope: "trusted-web",
         ruleKey,
         canApproveSession: false,
       };

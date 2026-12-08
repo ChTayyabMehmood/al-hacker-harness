@@ -88,8 +88,54 @@ export class StudioOrchestrator {
   }
 
   getAllowedDelegationRoots(): string[] {
-    const entries = this.db.listAuthorizedWorkspaces().map((w) => w.path);
+    const entries = this.db
+      .listAuthorizedWorkspaces()
+      .map((w) => w.path)
+      .filter((path) => existsSync(path));
     return [...new Set([this.demoWorkspacesRoot, ...entries])];
+  }
+
+  private firstExistingWorkspace(): string | undefined {
+    return this.db.listAuthorizedWorkspaces().find((w) => existsSync(w.path))?.path;
+  }
+
+  /**
+   * Resolve a usable local workspace. Missing Studio-managed demo directories
+   * are recreated; otherwise fall back to an existing workspace or sandbox-app.
+   */
+  private resolveLocalWorkspace(preferred?: string): string {
+    const candidate =
+      preferred && preferred.trim().length > 0 ? resolve(preferred) : undefined;
+    if (candidate) {
+      if (existsSync(candidate)) return realpathSync(candidate);
+      const insideDemoRoot =
+        candidate === this.demoWorkspacesRoot ||
+        candidate.startsWith(`${this.demoWorkspacesRoot}/`);
+      if (insideDemoRoot) {
+        mkdirSync(candidate, { recursive: true });
+        this.db.registerAuthorizedWorkspace(candidate.split("/").pop() ?? "workspace", candidate);
+        return realpathSync(candidate);
+      }
+    }
+    const existing = this.firstExistingWorkspace();
+    if (existing) return realpathSync(existing);
+    const sandbox = join(this.demoWorkspacesRoot, "sandbox-app");
+    mkdirSync(sandbox, { recursive: true });
+    this.db.registerAuthorizedWorkspace("sandbox-app", realpathSync(sandbox));
+    return realpathSync(sandbox);
+  }
+
+  private async resolveHarnessProject(
+    requested: string | undefined,
+    conversationProject: string | undefined,
+    preferred: string | undefined,
+  ): Promise<string | undefined> {
+    const projects = await this.mcp.listProjects().catch(() => []);
+    const ids = new Set(projects.map((project) => project.id));
+    for (const candidate of [requested, conversationProject, preferred]) {
+      if (candidate && ids.has(candidate)) return candidate;
+    }
+    return projects[0]?.id;
   }
 
   async previewRoute(input: {
@@ -104,7 +150,7 @@ export class StudioOrchestrator {
     const mcpStatus = this.mcp.getStatus();
     const hasDelegationWs =
       Boolean(input.workspacePath && existsSync(input.workspacePath)) ||
-      this.db.listAuthorizedWorkspaces().length > 0;
+      this.db.listAuthorizedWorkspaces().some((workspace) => existsSync(workspace.path));
     return routeTask({
       objective: input.objective,
       requestedEngine: requested,
@@ -140,7 +186,10 @@ export class StudioOrchestrator {
       conversation = this.db.createConversation({
         title: cleanObjective.slice(0, 72),
         projectId: input.projectId ?? settings.preferredProjectId,
-        workspacePath: input.workspacePath ?? this.db.listAuthorizedWorkspaces()[0]?.path,
+        workspacePath:
+          input.workspacePath ??
+          this.firstExistingWorkspace() ??
+          this.resolveLocalWorkspace(input.workspacePath),
         preferredEngine: input.engine ?? settings.defaultEngine,
       });
     }
@@ -161,13 +210,9 @@ export class StudioOrchestrator {
     let task: StudioTaskRecord;
 
     if (route.channel === "opencode") {
-      const wsPath =
-        input.workspacePath ??
-        conversation.workspacePath ??
-        this.db.listAuthorizedWorkspaces()[0]?.path;
-      if (!wsPath) {
-        throw new Error("Select or create an authorized delegation workspace first.");
-      }
+      const wsPath = this.resolveLocalWorkspace(
+        input.workspacePath ?? conversation.workspacePath,
+      );
       const allowWrites =
         input.allowOpenCodeWrites ?? settings.allowOpenCodeWritesInDemoWorkspaces ?? true;
       // If user asks to continue inside the same conversation with an existing OpenCode session, reuse it.
@@ -189,14 +234,19 @@ export class StudioOrchestrator {
       });
     } else if (route.channel === "alhacker-local") {
       if (process.env.STUDIO_ALLOW_LOCAL_PERSONAL_RUN === "0") {
-        throw new Error("Local Personal runtime execution is disabled by configuration.");
+        throw new Error("Local runtime execution is disabled by configuration.");
       }
-      const safeCwd =
-        input.workspacePath && existsSync(input.workspacePath)
-          ? input.workspacePath
-          : this.demoWorkspacesRoot;
+      const safeCwd = this.resolveLocalWorkspace(
+        input.workspacePath ?? conversation.workspacePath,
+      );
+      const profile = route.harnessProfile === "personal" ? "personal" : "unified";
+      const mode = route.harnessMode ?? "build";
       const localId = `locrun_${randomUUID().slice(0, 10)}`;
       const now = new Date().toISOString();
+      const localObjective =
+        mode === "build"
+          ? `${cleanObjective}\n\nStudio local execution note: for live web research, first use web_fetch on server-rendered pages and cite the source URL; for bus/train fare pages prefer the route's fare page before trying an interactive browser. Use the Playwright browser tools only when a page requires interaction. Do not use the web_search tool.`
+          : cleanObjective;
       task = {
         id: localId,
         source: "alhacker-local",
@@ -204,14 +254,23 @@ export class StudioOrchestrator {
         objective: cleanObjective,
         workspacePath: safeCwd,
         status: "running",
-        currentActivity: "Running ALHACKER Personal (read-only plan mode)",
+        currentActivity: `Running ALHACKER ${profile} locally (${mode})`,
         createdAt: now,
         updatedAt: now,
       };
       this.localRuns.set(localId, task);
-      void this.executeLocalPersonalTask(localId, cleanObjective, safeCwd);
+      void this.executeLocalTask(localId, localObjective, safeCwd, profile, mode);
     } else {
-      const targetProject = input.projectId ?? conversation.projectId ?? settings.preferredProjectId;
+      const targetProject = await this.resolveHarnessProject(
+        input.projectId,
+        conversation.projectId,
+        settings.preferredProjectId,
+      );
+      if (!targetProject) {
+        throw new Error(
+          "No ALHACKER harness project is available. Register or select a project in Projects first.",
+        );
+      }
       // Check if conversation already has an active/previous daemon task we should continue
       const priorNativeTask = this.db
         .getMessages(conversation.id)
@@ -287,14 +346,21 @@ export class StudioOrchestrator {
     };
   }
 
-  private async executeLocalPersonalTask(
+  private async executeLocalTask(
     localId: string,
     objective: string,
     cwd: string,
+    profile: "unified" | "personal",
+    mode: "plan" | "build",
   ): Promise<void> {
     const started = Date.now();
     try {
-      const res = await this.operator.runLocalPersonalReadOnly({ prompt: objective, cwd });
+      const res = await this.operator.runLocalUnified({
+        prompt: objective,
+        cwd,
+        profile,
+        mode,
+      });
       const completedTask: StudioTaskRecord = {
         id: localId,
         source: "alhacker-local",
@@ -326,7 +392,7 @@ export class StudioOrchestrator {
       });
       this.db.addLocalNotification({
         outcome: res.outcome,
-        message: `Local Personal query completed (${localId}).`,
+        message: `Local ALHACKER task completed (${localId}).`,
       });
       this.emit("task.updated", { taskId: localId, engine: "alhacker", status: res.outcome });
     } catch (err) {
@@ -472,15 +538,18 @@ export class StudioOrchestrator {
     } catch {
       harnessProjects = [];
     }
-    const demoWorkspaces: StudioProject[] = this.db.listAuthorizedWorkspaces().map((w) => ({
-      id: w.id,
-      name: w.name,
-      profile: "coding",
-      mode: "build",
-      aliases: [],
-      source: "studio-demo",
-      path: w.path,
-    }));
+    const demoWorkspaces: StudioProject[] = this.db
+      .listAuthorizedWorkspaces()
+      .filter((workspace) => existsSync(workspace.path))
+      .map((w) => ({
+        id: w.id,
+        name: w.name,
+        profile: "coding",
+        mode: "build",
+        aliases: [],
+        source: "studio-demo",
+        path: w.path,
+      }));
     return { harnessProjects, demoWorkspaces };
   }
 

@@ -445,6 +445,13 @@ export function AssistantPage(props: {
             )}
           </div>
 
+          {engine === "opencode" && routePreview && routePreview.engine !== "opencode" && (
+            <div className="rounded border border-[#d9b26a]/40 bg-[#d9b26a]/10 px-3 py-1.5 text-xs text-[#d9b26a]">
+              OpenCode is a coding specialist. This task will run on the local ALHACKER
+              runtime with browser, MCP and system tools.
+            </div>
+          )}
+
           <div className="flex items-end gap-2 rounded-xl border border-[#2b2b33] bg-[#202027] px-3 py-2 focus-within:border-[#d9a05b]/60">
             <span className="pb-1.5 font-mono text-sm text-[#d9a05b]">❯</span>
             <textarea

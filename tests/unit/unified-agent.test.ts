@@ -14,6 +14,7 @@ import { HarnessConfigSchema } from "../../src/config/schema.ts";
 import { OpenCodeDelegator } from "../../src/core/delegation/opencode.ts";
 import { createAutomationTools } from "../../src/core/tools/builtin/automation-tools.ts";
 import { createDaemonTaskTools } from "../../src/core/tools/builtin/daemon-task-tools.ts";
+import { PermissionEngine } from "../../src/core/permissions/engine.ts";
 import { HarnessRuntime } from "../../src/core/runtime.ts";
 import { ScriptedMockProvider } from "../../src/core/providers/mock.ts";
 import { LocalCredentialStore } from "../../src/infrastructure/credentials/store.ts";
@@ -392,6 +393,31 @@ describe("Unified ALHACKER agent", () => {
     );
     expect(created?.outputText).toContain("auto_demo");
     expect(calls[0]?.name).toBe("automation_create");
+  });
+
+  test("trusted web policy allows read-only web tools but not arbitrary network tools", () => {
+    const ws = temp("alhacker-trust-web-");
+    const engine = new PermissionEngine({
+      trustedWorkspaceWrites: false,
+      trustedWorkspaceCommands: false,
+      trustedMcpServers: false,
+      trustedDesktopActions: false,
+      trustedWebTools: true,
+    });
+    const base = {
+      sessionId: "sess",
+      runId: "run",
+      profile: "personal" as const,
+      mode: "build" as const,
+      workspaceRoot: ws,
+      category: "network" as const,
+      operation: "Fetch",
+      target: "https://pkbuses.com/bus-ticket-price/lahore-to-multan",
+      risk: "medium" as const,
+      reason: "fetch",
+    };
+    expect(engine.evaluate({ ...base, toolName: "web_fetch" }).decision).toBe("allow");
+    expect(engine.evaluate({ ...base, toolName: "some_other_network_tool" }).decision).toBe("ask");
   });
 
   test("daemon task tools submit and inspect real persistent work through the gateway", async () => {

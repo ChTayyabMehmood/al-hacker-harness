@@ -56,6 +56,7 @@ export function registerConfigCommands(program: Command): void {
         trustedWorkspaceCommands: enabled,
         trustedMcpServers: enabled,
         trustedDesktopActions: enabled,
+        trustedWebTools: enabled,
       };
       saveConfig(cfg);
       if (opts.json) {

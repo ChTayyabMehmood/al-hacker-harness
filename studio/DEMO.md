@@ -1,71 +1,135 @@
-# ALHACKER Studio — Live Demonstration Runbook
+# ALHACKER Studio — Teacher Demonstration Runbook
 
-Follow these exact steps for tomorrow's demonstration. Keep all terminals open while demonstrating persistent execution.
+This runbook uses the fixed Studio flow: stale demo workspaces are filtered, the selected project is validated, and general/web research runs on the local ALHACKER runtime instead of being forced into OpenCode.
 
-## 1. Prepare Demo Workspace & Start Harness Daemon
+## 1. Prepare (5 minutes before)
 
-From `alhacker-harness/`:
+From `~/Desktop/alhacker-harness`:
 
 ```bash
-mkdir -p /tmp/studio-demo-project
-cat > /tmp/studio-demo-project/buggy.py << 'EOF'
+# 1. Start/verify the persistent harness daemon
+bun run src/cli/index.ts daemon start --schedules --port 7410
+bun run src/cli/index.ts daemon status
+
+# 2. Make sure the Studio demo project exists and is selected
+bun run src/cli/index.ts projects list
+bun run src/cli/index.ts projects select demo
+
+# 3. Optional quick coding demo fixture
+cat > ~/.alhacker-studio/workspaces/demo/buggy.py <<'PY'
 def multiply(a, b):
     return a + b
 
 if __name__ == "__main__":
     assert multiply(6, 7) == 42
     print("ALL_PASS")
-EOF
-
-# Start the latest source harness daemon with MCP HTTP + automation/schedule ticks
-bun run src/cli/index.ts daemon start --port 7410 --schedules
-
-# Register and grant the demonstration workspace
-bun run src/cli/index.ts projects add demo /tmp/studio-demo-project --name "Studio Demo" --mode build
-bun run src/cli/index.ts projects select demo
-bun run src/cli/index.ts mcp clients grant studio demo
+PY
 ```
-*(If `studio/.studio-data/mcp-client.json` does not exist yet, run `bun run src/cli/index.ts mcp clients add studio` and copy its token into `studio/.env` as `ALHACKER_MCP_TOKEN=<token>`, or start Studio so it auto-provisions `studio/.studio-data/mcp-client.json` when the daemon is already up.)*
 
-## 2. Start ALHACKER Studio
+Start Studio:
 
 ```bash
 cd studio
 bun run build
 bun run start
 ```
-Open the printed authenticated link (`http://127.0.0.1:7420/#token=...`) in your browser. Verify sidebar footer shows **Daemon MCP Ready** and **OpenCode Ready**.
 
-## 3. Execute Demonstrations 1–9
+Open the authenticated URL printed by Studio (it contains `#token=...`). Check the sidebar footer shows:
+- **Daemon MCP Ready**
+- **OpenCode Ready**
 
-1. **Demo 1 — Personal Assistant (`Auto` -> `ALHACKER`):**  
-   Prompt: `Tell me about my computer.`  
-   Observe routing pill `Route -> ✻ ALHACKER`, real CPU, RAM, disk, and OS details.
-2. **Demo 2 — Native Computer Operation:**  
-   Prompt: `Create a folder called ALHACKER-Demo.` (`Project: Studio Demo`)  
-   Approve `mkdir` if prompted inline via the confirmation modal; verify `/tmp/studio-demo-project/ALHACKER-Demo` exists.
-3. **Demo 3 — Native Coding (`ALHACKER Native`):**  
-   Prompt: `Find and fix the bug in buggy.py so multiply(6, 7) returns 42.`  
-   Approve `edit` when prompted, inspect changed file `buggy.py`, and run `python3 /tmp/studio-demo-project/buggy.py` to observe `ALL_PASS`.
-4. **Demo 4 — OpenCode Specialist Delegation (`Auto` -> `OpenCode`):**  
-   In **Projects**, create a clean Demo WS (e.g. `task-manager`). In **Assistant**, ensure `Demo WS: task-manager` is selected and prompt:  
-   `Build a small task management application in TypeScript (tasks.ts + tasks.test.ts) and run bun test.`  
-   Watch live tool/step updates in **Assistant** and **Tasks**.
-5. **Demo 5 — Persistent Execution:**  
-   Submit any native prompt via `ALHACKER`, refresh the browser tab (`F5`), and verify you remain logged in and the daemon task completes cleanly.
-6. **Demo 6 — Persistent Memory:**  
-   Open **Memory**, store `"API Style"` -> `"Use Zod validation on all routes"`, then search `"Zod"`.
-7. **Demo 7 — Scheduled Automation:**  
-   Open **Automation -> Natural Language**, enter `Every 1 minute, inspect the demo project and write a summary.`, click **Preview Automation**, then **Confirm & Enable**. Observe execution in **History** and **Notifications**, then click **Cancel** afterward to disable the demo schedule.
-8. **Demo 8 — Condition-Based Automation:**  
-   Enter `When file "trigger.flag" exists, read trigger.flag and report its contents.`, preview and confirm. Run `touch /tmp/studio-demo-project/trigger.flag`, verify single execution in **History**, then click **Cancel**.
-9. **Demo 9 — Automatic Routing:**  
-   Type `"Tell me about my computer."` (routes to **ALHACKER**) vs `"Build a small task management application."` (routes to **OpenCode**) while `Auto` is active, showing live routing reasons without sending duplicate tasks.
+In **Projects**, select **Studio Demo**. The stale/deleted demo workspace should no longer appear.
 
-## 4. Clean Shutdown After Demo
+## 2. Demonstration flow
+
+### Demo 1 — Travel research (the headline demo)
+
+In **Assistant**, keep engine on **Auto** or select **ALHACKER Native**.
+
+Prompt:
+
+> I want to travel from Lahore to Multan. Find the cheapest bus. Use https://pkbuses.com/bus-ticket-price/lahore-to-multan as a source and cite it.
+
+What to show:
+- Route badge says **ALHACKER**, not OpenCode.
+- The task runs on the local unified/Personal runtime with read-only web access.
+- The answer lists the cheapest fare (Waraich Express Gold Class, Rs. 930 at the time of this verification), other operators, and the source URL.
+- This normally completes in roughly 10–20 seconds.
+
+Key point for the teacher: OpenCode is only for software engineering. General research now routes to the native ALHACKER runtime with web/browser tools.
+
+### Demo 2 — Computer inspection
+
+Prompt:
+
+> Tell me about my computer: actual OS, CPU, RAM, disk and network.
+
+Show the real host values. This routes to ALHACKER, not OpenCode.
+
+### Demo 3 — Native file operation + human approval
+
+Keep **Project: Studio Demo**.
+
+Prompt:
+
+> Create a folder called ALHACKER-Teacher-Demo in this project.
+
+The task routes to the daemon-managed native harness. Open **Approvals**, review the exact `mkdir` target, click **Approve Once** (or use the inline approval card). Verify in a terminal:
 
 ```bash
-cd ..
+ls -ld ~/.alhacker-studio/workspaces/demo/ALHACKER-Teacher-Demo
+```
+
+Explain that managed tasks are deliberately workspace-scoped and require human approval for mutations.
+
+### Demo 4 — Native coding / OpenCode specialist
+
+For a quick coding demo, use **ALHACKER Native** and select the **Studio Demo** project:
+
+> Fix the bug in buggy.py so multiply(6, 7) returns 42.
+
+Approve the `edit` if prompted; then show the changed file and run:
+
+```bash
+python3 ~/.alhacker-studio/workspaces/demo/buggy.py
+```
+
+For the OpenCode demo, create/select a clean **Demo WS** in Projects, switch engine to **Auto** or **OpenCode**, and prompt:
+
+> Build a small TypeScript task manager with a test file and run bun test.
+
+Show the **Tasks** page for live OpenCode tool/step activity and the final result. Do not use OpenCode for travel/general questions.
+
+### Demo 5 — Persistent automation
+
+Open **Automation**.
+
+Natural-language request:
+
+> Every 10 minutes, inspect the demo project files and report changes.
+
+Click **Preview Automation**, then **Confirm & Enable**. Show the persisted record, project, trigger and next-run time. Mention that the daemon is the persistent execution engine.
+
+After the demo, use **Pause** or **Cancel** so it does not keep running.
+
+### Demo 6 — Tasks, MCP and usage
+
+Open:
+- **Tasks** — show the travel task, computer task, approval task and any OpenCode task with real statuses.
+- **MCP** — show the connected daemon tools and Playwright browser server.
+- **Usage** — show measured token/model usage.
+- **Notifications** — show real completion/approval notifications.
+
+## 3. What to say if something fails
+
+- **“Workspace does not exist”** — Studio now filters deleted demo workspaces and recreates missing Studio-managed workspaces automatically. If it still appears, refresh the page and reselect a project/workspace.
+- **Wrong “OpenCode” route** — OpenCode is coding-only. Auto/native research tasks route to ALHACKER. If OpenCode is explicitly selected for a non-coding task, Studio shows a warning and routes it to the local ALHACKER runtime.
+- **Approval required** — expected for managed mutations. Open **Approvals**, inspect the exact target, approve once, then verify the filesystem in a terminal.
+- **Travel search is slow** — use the exact source URL above. It is a server-rendered fare page and completes quickly. Interactive booking sites can take longer because Playwright must wait for JavaScript.
+
+## 4. Clean shutdown
+
+```bash
+cd ~/Desktop/alhacker-harness
 bun run src/cli/index.ts daemon stop
-rm -rf /tmp/studio-demo-project
 ```

@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   StudioApprovalItem,
   StudioAutomationItem,
@@ -157,66 +157,110 @@ export function App() {
     setMessages(res.messages ?? []);
   }, []);
 
+  const refreshInFlightRef = useRef(false);
+  const refreshPendingRef = useRef(false);
+  const activeConvIdRef = useRef<string | undefined>(undefined);
+  activeConvIdRef.current = activeConvId;
+
   const refreshAll = useCallback(async () => {
     if (!authenticated) return;
-    const [h, convRes, taskRes, projRes, appRes, autoRes, noteRes, setRes] = await Promise.all([
-      apiFetch<typeof health>("/api/health").catch(() => ({})),
-      apiFetch<{ conversations: StudioConversation[] }>("/api/conversations").catch(() => ({ conversations: [] })),
-      apiFetch<{ tasks: StudioTaskRecord[] }>("/api/tasks").catch(() => ({ tasks: [] })),
-      apiFetch<{
-        harnessProjects: StudioProject[];
-        demoWorkspaces: StudioProject[];
-        selectedHarnessProject?: string;
-      }>("/api/projects").catch(() => ({ harnessProjects: [], demoWorkspaces: [] })),
-      apiFetch<{ approvals: StudioApprovalItem[] }>("/api/approvals").catch(() => ({ approvals: [] })),
-      apiFetch<{
-        automations: StudioAutomationItem[];
-        workflows: Array<{ id: string; steps: string[] }>;
-      }>("/api/automations").catch(() => ({ automations: [], workflows: [] })),
-      apiFetch<{ notifications: StudioNotificationItem[] }>("/api/notifications").catch(() => ({ notifications: [] })),
-      apiFetch<{ settings: StudioSettings }>("/api/settings").catch(() => ({ settings: undefined })),
-    ]);
+    if (refreshInFlightRef.current) {
+      refreshPendingRef.current = true;
+      return;
+    }
+    refreshInFlightRef.current = true;
+    try {
+      const [h, convRes, taskRes, projRes, appRes, autoRes, noteRes, setRes] = await Promise.all([
+        apiFetch<typeof health>("/api/health").catch(() => ({})),
+        apiFetch<{ conversations: StudioConversation[] }>("/api/conversations").catch(() => ({
+          conversations: [],
+        })),
+        apiFetch<{ tasks: StudioTaskRecord[] }>("/api/tasks").catch(() => ({ tasks: [] })),
+        apiFetch<{
+          harnessProjects: StudioProject[];
+          demoWorkspaces: StudioProject[];
+          selectedHarnessProject?: string;
+        }>("/api/projects").catch(() => ({ harnessProjects: [], demoWorkspaces: [] })),
+        apiFetch<{ approvals: StudioApprovalItem[] }>("/api/approvals").catch(() => ({
+          approvals: [],
+        })),
+        apiFetch<{
+          automations: StudioAutomationItem[];
+          workflows: Array<{ id: string; steps: string[] }>;
+        }>("/api/automations").catch(() => ({ automations: [], workflows: [] })),
+        apiFetch<{ notifications: StudioNotificationItem[] }>("/api/notifications").catch(() => ({
+          notifications: [],
+        })),
+        apiFetch<{ settings: StudioSettings }>("/api/settings").catch(() => ({
+          settings: undefined,
+        })),
+      ]);
 
-    setHealth(h);
-    setConversations(convRes.conversations);
-    setTasks(taskRes.tasks);
-    setHarnessProjects(projRes.harnessProjects);
-    setDemoWorkspaces(projRes.demoWorkspaces);
-    if ("selectedHarnessProject" in projRes && projRes.selectedHarnessProject) {
-      setSelectedProjectId((prev) => prev ?? projRes.selectedHarnessProject);
-    } else if (projRes.harnessProjects[0]) {
-      setSelectedProjectId((prev) => prev ?? projRes.harnessProjects[0]!.id);
+      setHealth(h);
+      setConversations(convRes.conversations);
+      setTasks(taskRes.tasks);
+      setHarnessProjects(projRes.harnessProjects);
+      setDemoWorkspaces(projRes.demoWorkspaces);
+      if ("selectedHarnessProject" in projRes && projRes.selectedHarnessProject) {
+        setSelectedProjectId((prev) => prev ?? projRes.selectedHarnessProject);
+      } else if (projRes.harnessProjects[0]) {
+        setSelectedProjectId((prev) => prev ?? projRes.harnessProjects[0]!.id);
+      }
+      if (projRes.demoWorkspaces[0]?.path) {
+        setSelectedWorkspacePath((prev) => prev ?? projRes.demoWorkspaces[0]!.path);
+      }
+      setApprovals(appRes.approvals);
+      setAutomations(autoRes.automations);
+      setWorkflows(autoRes.workflows);
+      setNotifications(noteRes.notifications);
+      if (setRes.settings) setSettings(setRes.settings);
+    } finally {
+      refreshInFlightRef.current = false;
+      if (refreshPendingRef.current) {
+        refreshPendingRef.current = false;
+        setTimeout(() => {
+          void refreshAll();
+        }, 250);
+      }
     }
-    if (projRes.demoWorkspaces[0]?.path) {
-      setSelectedWorkspacePath((prev) => prev ?? projRes.demoWorkspaces[0]!.path);
-    }
-    setApprovals(appRes.approvals);
-    setAutomations(autoRes.automations);
-    setWorkflows(autoRes.workflows);
-    setNotifications(noteRes.notifications);
-    if (setRes.settings) setSettings(setRes.settings);
   }, [authenticated]);
 
   useEffect(() => {
     if (!authenticated) return;
     void refreshAll();
     const sse = new EventSource("/api/events");
-    const handleEvent = () => {
-      void refreshAll();
-      if (activeConvId) {
-        void loadConversation(activeConvId);
-      }
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) return;
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void refreshAll();
+        if (activeConvIdRef.current) {
+          void loadConversation(activeConvIdRef.current);
+        }
+      }, 350);
     };
-    sse.addEventListener("task.updated", handleEvent);
-    sse.addEventListener("conversation.updated", handleEvent);
-    sse.addEventListener("approval.resolved", handleEvent);
-    sse.addEventListener("xiaozhi.updated", handleEvent);
-    const poll = setInterval(handleEvent, 3000);
+    const handleXiaozhi = () => {
+      void apiFetch<typeof health>("/api/health")
+        .then(setHealth)
+        .catch(() => {});
+    };
+    sse.addEventListener("task.updated", scheduleRefresh);
+    sse.addEventListener("conversation.updated", scheduleRefresh);
+    sse.addEventListener("approval.resolved", scheduleRefresh);
+    sse.addEventListener("xiaozhi.updated", handleXiaozhi);
+    const poll = setInterval(() => {
+      void refreshAll();
+      if (activeConvIdRef.current) {
+        void loadConversation(activeConvIdRef.current);
+      }
+    }, 10_000);
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       sse.close();
       clearInterval(poll);
     };
-  }, [authenticated, activeConvId, refreshAll, loadConversation]);
+  }, [authenticated, refreshAll, loadConversation]);
 
   if (!authReady) {
     return (

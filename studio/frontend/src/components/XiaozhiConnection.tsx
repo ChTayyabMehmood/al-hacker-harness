@@ -58,7 +58,7 @@ export function XiaozhiConnection() {
     void loadStatus(true);
     const timer = setInterval(() => {
       void loadStatus(false);
-    }, 2500);
+    }, 5000);
     return () => clearInterval(timer);
   }, [loadStatus]);
 

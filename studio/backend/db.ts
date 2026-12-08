@@ -13,6 +13,16 @@ import type {
   StudioTaskRecord,
 } from "../shared/types.ts";
 
+const STUDIO_TABLES = [
+  "conversations",
+  "conversation_items",
+  "delegated_jobs",
+  "delegated_events",
+  "studio_notifications",
+  "studio_settings",
+  "authorized_workspaces",
+] as const;
+
 export class StudioDatabase {
   public readonly db: Database;
 
@@ -21,13 +31,22 @@ export class StudioDatabase {
       mkdirSync(dirname(dbPath), { recursive: true });
     }
     this.db = new Database(dbPath, { create: true });
+    this.db.run("PRAGMA busy_timeout = 8000");
     this.db.run("PRAGMA journal_mode = WAL");
+    this.db.run("PRAGMA synchronous = NORMAL");
     this.db.run("PRAGMA foreign_keys = ON");
-    this.db.run("PRAGMA busy_timeout = 3000");
     this.migrate();
   }
 
   private migrate(): void {
+    const existing = this.db
+      .query<{ count: number }, []>(
+        `SELECT count(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN (${STUDIO_TABLES.map((t) => `'${t}'`).join(", ")})`,
+      )
+      .get();
+    if ((existing?.count ?? 0) >= STUDIO_TABLES.length) {
+      return;
+    }
     this.db.run(`
       CREATE TABLE IF NOT EXISTS conversations (
         id TEXT PRIMARY KEY,
@@ -224,23 +243,30 @@ export class StudioDatabase {
       metadata: input.metadata,
       createdAt: now,
     };
-    this.db.run(
-      `INSERT INTO conversation_items (id, conversation_id, role, engine, channel, task_id, status, text, metadata_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        msg.id,
-        msg.conversationId,
-        msg.role,
-        msg.engine ?? null,
-        msg.channel ?? null,
-        msg.taskId ?? null,
-        msg.status ?? null,
-        msg.text,
-        msg.metadata ? JSON.stringify(msg.metadata) : null,
-        msg.createdAt,
-      ],
-    );
-    this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, msg.conversationId]);
+    this.db
+      .transaction(() => {
+        this.db.run(
+          `INSERT INTO conversation_items (id, conversation_id, role, engine, channel, task_id, status, text, metadata_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            msg.id,
+            msg.conversationId,
+            msg.role,
+            msg.engine ?? null,
+            msg.channel ?? null,
+            msg.taskId ?? null,
+            msg.status ?? null,
+            msg.text,
+            msg.metadata ? JSON.stringify(msg.metadata) : null,
+            msg.createdAt,
+          ],
+        );
+        this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [
+          now,
+          msg.conversationId,
+        ]);
+      })
+      .immediate();
     return msg;
   }
 
@@ -248,29 +274,33 @@ export class StudioDatabase {
     taskId: string,
     patch: { status?: string; text?: string; metadata?: StudioMessage["metadata"] },
   ): void {
-    const row = this.db
-      .query<{ id: string; conversation_id: string }, [string]>(
-        "SELECT id, conversation_id FROM conversation_items WHERE task_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1",
-      )
-      .get(taskId);
-    if (!row) return;
-    this.db.run(
-      `UPDATE conversation_items
-       SET status = COALESCE(?, status),
-           text = COALESCE(?, text),
-           metadata_json = COALESCE(?, metadata_json)
-       WHERE id = ?`,
-      [
-        patch.status ?? null,
-        patch.text ?? null,
-        patch.metadata ? JSON.stringify(patch.metadata) : null,
-        row.id,
-      ],
-    );
-    this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [
-      new Date().toISOString(),
-      row.conversation_id,
-    ]);
+    this.db
+      .transaction(() => {
+        const row = this.db
+          .query<{ id: string; conversation_id: string }, [string]>(
+            "SELECT id, conversation_id FROM conversation_items WHERE task_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1",
+          )
+          .get(taskId);
+        if (!row) return;
+        this.db.run(
+          `UPDATE conversation_items
+           SET status = COALESCE(?, status),
+               text = COALESCE(?, text),
+               metadata_json = COALESCE(?, metadata_json)
+           WHERE id = ?`,
+          [
+            patch.status ?? null,
+            patch.text ?? null,
+            patch.metadata ? JSON.stringify(patch.metadata) : null,
+            row.id,
+          ],
+        );
+        this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [
+          new Date().toISOString(),
+          row.conversation_id,
+        ]);
+      })
+      .immediate();
   }
 
   getMessages(conversationId: string): StudioMessage[] {
@@ -366,15 +396,19 @@ export class StudioDatabase {
   }
 
   appendDelegatedEvent(jobId: string, kind: string, detail: string): void {
-    const countRow = this.db
-      .query<{ nextSeq: number }, [string]>(
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM delegated_events WHERE job_id = ?",
-      )
-      .get(jobId);
-    this.db.run(
-      "INSERT INTO delegated_events (job_id, seq, kind, detail, created_at) VALUES (?, ?, ?, ?, ?)",
-      [jobId, countRow?.nextSeq ?? 1, kind, detail, new Date().toISOString()],
-    );
+    this.db
+      .transaction(() => {
+        const countRow = this.db
+          .query<{ nextSeq: number }, [string]>(
+            "SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM delegated_events WHERE job_id = ?",
+          )
+          .get(jobId);
+        this.db.run(
+          "INSERT INTO delegated_events (job_id, seq, kind, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+          [jobId, countRow?.nextSeq ?? 1, kind, detail, new Date().toISOString()],
+        );
+      })
+      .immediate();
   }
 
   getDelegatedJob(id: string): StudioTaskRecord | undefined {
@@ -545,12 +579,16 @@ export class StudioDatabase {
   }
 
   saveSettings(patch: Partial<StudioSettings>, defaults: StudioSettings): StudioSettings {
-    const next = { ...this.getSettings(defaults), ...patch };
-    this.db.run(
-      `INSERT INTO studio_settings (key, value_json, updated_at) VALUES ('main', ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-      [JSON.stringify(next), new Date().toISOString()],
-    );
-    return next;
+    return this.db
+      .transaction(() => {
+        const next = { ...this.getSettings(defaults), ...patch };
+        this.db.run(
+          `INSERT INTO studio_settings (key, value_json, updated_at) VALUES ('main', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+          [JSON.stringify(next), new Date().toISOString()],
+        );
+        return next;
+      })
+      .immediate();
   }
 }

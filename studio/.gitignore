@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.studio-data/
+.env
+*.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log

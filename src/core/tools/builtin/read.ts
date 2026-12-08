@@ -8,33 +8,18 @@ import type { ToolDefinition } from "../types.ts";
 const MAX_READ_BYTES = 2 * 1024 * 1024;
 
 const ReadInputSchema = z.object({
-  path: z.string().min(1).describe("File or directory path to read (relative, absolute, or ~/...)"),
-  startLine: z
-    .number()
-    .int()
-    .min(1)
-    .optional()
-    .describe("1-based line or entry number to start reading from"),
-  endLine: z.number().int().min(1).optional().describe("1-based line or entry number to stop at"),
-  offset: z
-    .number()
-    .int()
-    .min(1)
-    .optional()
-    .describe("Alias for startLine (1-based line or directory entry offset)"),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .optional()
-    .describe("Maximum number of lines or directory entries to return (default 400)"),
+  path: z.string().min(1).describe("File or directory path"),
+  startLine: z.number().int().min(1).optional().describe("1-based start line or entry"),
+  endLine: z.number().int().min(1).optional().describe("1-based end line or entry"),
+  offset: z.number().int().min(1).optional().describe("Alias for startLine"),
+  limit: z.number().int().min(1).optional().describe("Max lines/entries (default 400)"),
 });
 
 export const readTool: ToolDefinition<z.infer<typeof ReadInputSchema>> = {
   name: "read",
   verb: "Read",
   description:
-    "Read UTF-8 text file contents or list directory entries. Text lines are prefixed '<line>: <content>' for reference only; use startLine/endLine or offset/limit for sections.",
+    "Read UTF-8 file (lines prefixed '<line>: ') or list directory. Use offset/limit for sections.",
   category: "read",
   risk: "low",
   readOnly: true,

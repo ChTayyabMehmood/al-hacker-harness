@@ -1,12 +1,14 @@
 # UI Acceptance Report (Ink & Ember)
 
-Verification covers OpenTUI + React component rendering (`testRender`), real Linux PTY execution (`tests/e2e/pty-ui.test.tsx`), accessibility flags (`NO_COLOR`, `--no-unicode`, `--reduced-motion`), and responsive layouts.
+Verification covers OpenTUI + React component rendering (`testRender`), real Linux PTY execution (`tests/e2e/pty-ui.test.tsx`), accessibility flags (`NO_COLOR`, `--no-unicode`, `--reduced-motion`), same-session profile/mode switching, and responsive layouts.
 
-## Verified Surfaces (`UI01–UI18` & New Provider Overlays)
+## Verified Surfaces (`UI01–UI18`, Switching & Telemetry)
 | Surface / Check | Coverage | Result | Evidence |
 | --- | --- | --- | --- |
 | Welcome (`UI01`), Status Line, Single-Column Conversation (`UI02`) | Viewport widths `40x15`, `80x24`, `160x50` | Pass | `tests/unit/tui.test.tsx`, `tests/e2e/pty-ui.test.tsx` |
-| Slash Completion Window (`/`), `/doct` Prefix Run, Single-Arrow Scroll | Full 20-command palette & 1-step navigation | Pass | `tests/unit/tui.test.tsx` |
+| Slash Completion Window (`/`), `/doct` Prefix Run, Single-Arrow Scroll | Full `26`-command canonical palette (`/coding`, `/personal`, `/plan`, `/build`, etc.) & 1-step navigation | Pass | `tests/unit/tui.test.tsx` |
+| Same-Session Profile & Mode Switching | `/coding`, `/personal`, `/plan`, `/build`, `/agents`, `Tab`, `Shift+Tab` continuity without restarting | Pass | `tests/unit/usability-telemetry.test.ts`, `tests/unit/p0-permissions.test.ts` |
+| `/stats` Per-Request Token Breakdown | Uncached vs cached input, system, tools, history, and tool results breakdown rendering | Pass | `src/tui/overlays/OverlayHost.tsx`, `tests/unit/usability-telemetry.test.ts` |
 | Thinking Accordion (`Ctrl+T`), Tool Rows & Inspection (`Ctrl+E`), Approvals (`a`/`s`/`d`/`Esc`) | Live state transitions, Esc denial | Pass | `tests/unit/tui.test.tsx` |
 | Markdown Headings, Bullet Lists, Inline Steel Code, Tables, Blockquotes & Fenced Code Blocks | Zero React duplicate-key warnings (`console.error` spy + live stream test) | Pass | `tests/e2e/pty-ui.test.tsx` |
 | Uncontrolled Multiline Composer (`<textarea>`), `Ctrl+V` Paste & Streaming Typing Isolation | Typing during multi-chunk streams with zero key loss/duplication | Pass | `src/tui/app.tsx`, `tests/e2e/pty-ui.test.tsx` |

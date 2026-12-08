@@ -431,7 +431,7 @@ export class McpManager {
           }
 
           const rawText = redactSecrets(sanitizeMcpText(formattedBlocks.join("\n"), 500_000), [
-            ...ctx.knownSecrets,
+            ...(ctx.knownSecrets ?? []),
             ...secrets,
           ]);
 
@@ -716,14 +716,18 @@ export class McpManager {
         `${lowerName} ${cfg.command ?? ""} ${(cfg.args ?? []).join(" ")} ${cfg.url ?? ""}`.toLowerCase();
       const matched =
         q === "*" ||
-        tokens.some(
-          (tok) =>
-            tok === "mcp" ||
+        tokens.some((rawTok) => {
+          const tok = rawTok.replace(/^mcp:/, "mcp_");
+          const bareTok = rawTok.replace(/^mcp[:_]/, "");
+          return (
+            rawTok === "mcp" ||
             tok.startsWith(`mcp_${lowerName}`) ||
-            lowerName.includes(tok) ||
-            targetText.includes(tok) ||
-            (tok.startsWith("browser") && targetText.includes("playwright")),
-        );
+            lowerName.includes(rawTok) ||
+            (bareTok.length > 0 && (lowerName.includes(bareTok) || targetText.includes(bareTok))) ||
+            targetText.includes(rawTok) ||
+            (rawTok.startsWith("browser") && targetText.includes("playwright"))
+          );
+        });
       if (!matched) continue;
       try {
         const tools = await this.connectServer(name, registry);

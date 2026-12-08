@@ -9,23 +9,18 @@ import type { ToolDefinition } from "../types.ts";
 const IGNORED_DIRS = ["node_modules", ".git", "dist", "build", "coverage", ".next"];
 
 const GrepInputSchema = z.object({
-  pattern: z.string().min(1).max(300).describe("Regular expression or literal text to search"),
-  path: z.string().default(".").describe("File or directory path to search"),
-  include: z
-    .string()
-    .max(200)
-    .optional()
-    .describe("Optional glob filter (e.g. '*.ts' or '*.{ts,tsx}')"),
-  literal: z.boolean().default(false).describe("Treat pattern as literal text instead of regex"),
-  caseSensitive: z.boolean().default(true).describe("Case-sensitive match (default true)"),
-  maxMatches: z.number().int().min(1).max(300).default(80).describe("Maximum matches to return"),
+  pattern: z.string().min(1).max(300).describe("Regex or literal search pattern"),
+  path: z.string().default(".").describe("File or directory to search"),
+  include: z.string().max(200).optional().describe("Glob filter (e.g. '*.ts')"),
+  literal: z.boolean().default(false).describe("Literal match instead of regex"),
+  caseSensitive: z.boolean().default(true).describe("Case-sensitive match"),
+  maxMatches: z.number().int().min(1).max(300).default(80).describe("Max matches"),
 });
 
 export const grepTool: ToolDefinition<z.infer<typeof GrepInputSchema>> = {
   name: "grep",
   verb: "Search",
-  description:
-    "Search source files for a regex or literal pattern using ripgrep (or safe fallback). Supports include glob filter (e.g. '*.ts').",
+  description: "Search files for regex or literal text; supports include glob filter.",
   category: "search",
   risk: "low",
   readOnly: true,

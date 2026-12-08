@@ -6,24 +6,15 @@ import type { ToolDefinition } from "../types.ts";
 
 const ShellInputSchema = z
   .object({
-    command: z.string().min(1).max(4000).optional().describe("Shell command string to execute"),
+    command: z.string().min(1).max(4000).optional().describe("Shell command string"),
     argv: z
       .array(z.string().min(1))
       .min(1)
       .max(64)
       .optional()
-      .describe("Explicit argv array alternative to command string"),
-    cwd: z
-      .string()
-      .default(".")
-      .describe("Working directory for the command (default workspace root)"),
-    timeoutMs: z
-      .number()
-      .int()
-      .min(1000)
-      .max(600_000)
-      .default(120_000)
-      .describe("Command timeout in milliseconds (default 120000)"),
+      .describe("Argv array instead of command"),
+    cwd: z.string().default(".").describe("Working directory"),
+    timeoutMs: z.number().int().min(1000).max(600_000).default(120_000).describe("Timeout ms"),
   })
   .refine((v) => Boolean(v.command) || Boolean(v.argv), {
     message: "Provide either command or argv",
@@ -43,7 +34,7 @@ export function createShellTool(
     name: "shell",
     verb: "Run",
     description:
-      "Execute an authorized command with restricted env and timeout. Prefer dedicated read/grep/glob/edit/write/mkdir tools over shell when possible.",
+      "Execute an authorized command. Prefer read/grep/glob/edit/write/mkdir when possible.",
     category: "execute",
     risk: "high",
     readOnly: false,

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/react/test-utils";
 import React, { act } from "react";
+import { z } from "zod";
 import {
   HarnessConfigSchema,
   HarnessError,
@@ -216,5 +217,60 @@ describe("Usability, Token Optimization, Per-Request Telemetry & Personal Tools"
     expect(rt.resumeSession(session.id).profile).toBe("coding");
 
     setup.renderer.destroy();
+  });
+
+  test("discover_tools normalizes mcp:<server> queries and unlocks matching tools", async () => {
+    const ws = mkdtempSync(join(tmpdir(), "alhacker-mcp-hint-"));
+    dirs.push(ws);
+
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      configPath: join(ws, "config.jsonc"),
+      credentials: new LocalCredentialStore({ filePath: join(ws, "creds.json"), env: {} }),
+      providers: [new ScriptedMockProvider([])],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    runtimes.push(rt);
+
+    rt.tools.register({
+      name: "mcp_echo_calc_add_numbers",
+      verb: "MCP:echo_calc",
+      description: "[MCP echo_calc] Add two numbers",
+      category: "network",
+      risk: "high",
+      readOnly: false,
+      concurrencySafe: false,
+      inputSchema: z.object({ a: z.number(), b: z.number() }),
+      describeTarget: () => "add",
+      async execute() {
+        return { summary: "ok", outputText: "42" };
+      },
+    });
+
+    const session = rt.createSession({ workspaceRoot: ws });
+    const discover = rt.tools.get("discover_tools");
+    expect(discover).toBeDefined();
+    if (!discover) return;
+
+    const out = await discover.execute(
+      { query: "mcp:echo_calc", activate: true, limit: 30 },
+      {
+        sessionId: session.id,
+        runId: "r_mcp_hint",
+        toolCallId: "t_mcp_hint",
+        workspaceRoot: ws,
+        profile: "coding",
+        mode: "build",
+        signal: new AbortController().signal,
+        maxOutputChars: 8000,
+        knownSecrets: [],
+      },
+    );
+    expect(out.outputText).toContain("mcp_echo_calc_add_numbers");
+    expect(rt.tools.toProviderSpecs("coding", session.id, "build").map((s) => s.name)).toContain(
+      "mcp_echo_calc_add_numbers",
+    );
   });
 });

@@ -11,13 +11,10 @@ import { formatTargetPath, resolveCanonicalTarget } from "../../permissions/engi
 import type { ToolDefinition } from "../types.ts";
 
 const EditInputSchema = z.object({
-  path: z.string().min(1).describe("Path to the file to modify"),
-  oldText: z.string().min(1).describe("Exact text block to find and replace"),
-  newText: z.string().describe("Replacement text (must differ from oldText)"),
-  replaceAll: z
-    .boolean()
-    .default(false)
-    .describe("Replace every occurrence of oldText instead of requiring a unique match"),
+  path: z.string().min(1).describe("File path"),
+  oldText: z.string().min(1).describe("Exact text to replace"),
+  newText: z.string().describe("Replacement text"),
+  replaceAll: z.boolean().default(false).describe("Replace all occurrences"),
 });
 
 /**

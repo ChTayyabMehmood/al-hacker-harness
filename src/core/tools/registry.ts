@@ -180,7 +180,8 @@ export class ToolRegistry {
     unlocked: boolean;
   }> {
     const q = query.trim().toLowerCase();
-    const tokens = q && q !== "*" ? q.split(/[\s,]+/).filter(Boolean) : [];
+    const rawTokens = q && q !== "*" ? q.split(/[\s,]+/).filter(Boolean) : [];
+    const tokens = rawTokens.map((tok) => (tok.startsWith("mcp:") ? `mcp_${tok.slice(4)}` : tok));
     const unlockedSet = sessionId ? this.unlockedBySession.get(sessionId) : undefined;
     const pool = this.list(profile).filter((t) => this.isPermittedForMode(t, profile, mode));
 

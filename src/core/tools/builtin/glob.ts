@@ -7,14 +7,14 @@ const IGNORED_SEGMENTS = ["node_modules/", ".git/", "dist/", "build/", "coverage
 
 const GlobInputSchema = z.object({
   pattern: z.string().min(1).max(300).describe("Glob pattern (e.g. 'src/**/*.ts')"),
-  cwd: z.string().default(".").describe("Base directory to search from"),
-  maxResults: z.number().int().min(1).max(1000).default(200).describe("Maximum paths to return"),
+  cwd: z.string().default(".").describe("Base directory"),
+  maxResults: z.number().int().min(1).max(1000).default(200).describe("Max paths"),
 });
 
 export const globTool: ToolDefinition<z.infer<typeof GlobInputSchema>> = {
   name: "glob",
   verb: "Search",
-  description: "Find workspace files matching a glob pattern (e.g. 'src/**/*.ts').",
+  description: "Find files matching a glob pattern.",
   category: "search",
   risk: "low",
   readOnly: true,

@@ -15,15 +15,15 @@ const DEFAULT_IGNORED_DIRS = new Set([
 ]);
 
 const LsInputSchema = z.object({
-  path: z.string().default(".").describe("Directory path to list"),
-  maxEntries: z.number().int().min(1).max(500).default(200).describe("Maximum entries to show"),
-  includeHidden: z.boolean().default(false).describe("Include dotfiles and hidden entries"),
+  path: z.string().default(".").describe("Directory path"),
+  maxEntries: z.number().int().min(1).max(500).default(200).describe("Max entries"),
+  includeHidden: z.boolean().default(false).describe("Include dotfiles"),
 });
 
 export const lsTool: ToolDefinition<z.infer<typeof LsInputSchema>> = {
   name: "ls",
   verb: "List",
-  description: "List files and directories inside the permitted workspace path.",
+  description: "List directory entries inside permitted path.",
   category: "read",
   risk: "low",
   readOnly: true,

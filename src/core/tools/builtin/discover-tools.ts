@@ -5,7 +5,7 @@ import type { ToolDefinition } from "../types.ts";
 const DiscoverToolsInputSchema = z.object({
   query: z.string().min(1).describe("Tool names, keyword (e.g. 'git playwright lsp task'), or '*'"),
   activate: z.boolean().default(true).describe("Unlock matching tools in this session"),
-  limit: z.number().int().min(1).max(30).default(15),
+  limit: z.number().int().min(1).max(60).default(30),
 });
 
 export function createDiscoverToolsTool(

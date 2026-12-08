@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, sep } from "node:path";
 import { HarnessError } from "../../shared/errors.ts";
 
 export interface SandboxCapability {
@@ -108,11 +109,30 @@ export function buildSandboxedArgv(
     "--bind",
     options.workspaceRoot,
     options.workspaceRoot,
-    "--chdir",
-    options.workspaceRoot,
-    "--",
-    ...argv,
   );
+
+  // The approved executable may live outside the standard system mounts (for
+  // example ~/.bun/bin/bun). Expose that file alone, never its parent directory.
+  const command = argv[0];
+  if (command && isAbsolute(command) && existsSync(command)) {
+    const executable = realpathSync(command);
+    const isWithin = (root: string, path: string) => {
+      const rel = relative(root, path);
+      return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+    };
+    if (
+      !roPaths.some((root) => isWithin(root, executable)) &&
+      !isWithin(options.workspaceRoot, executable)
+    ) {
+      if (statSync(executable).isFile()) {
+        accessSync(executable, constants.X_OK);
+        bwrapArgs.push("--ro-bind", executable, executable);
+        argv = [executable, ...argv.slice(1)];
+      }
+    }
+  }
+
+  bwrapArgs.push("--chdir", options.workspaceRoot, "--", ...argv);
 
   return { argv: bwrapArgs, sandboxed: true };
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed sandbox execution of approved binaries installed outside standard system paths by mounting only the executable read-only.
+- Added an internal asynchronous queue worker using the existing runtime, with event-based progress, cancellation and authorization revalidation. It is not yet exposed as a daemon or MCP service.
+
 - Added an internal SQLite-backed external task queue foundation with owner-scoped lookup, idempotent submission, atomic workspace-aware claiming and explicit interruption recovery. This is not yet connected to an execution service or public interface.
 
 ### Token Optimization, Per-Request Telemetry, Personal Desktop/Media & MCP Verification

@@ -106,6 +106,58 @@ export class ExternalTaskStore {
       .all(owner);
   }
 
+  updateActive(id: string, status: ExternalTaskStatus, activity: string, runId?: string): void {
+    const db = this.database.db;
+    db.transaction(() => {
+      const now = new Date().toISOString();
+      const updated = db.run(
+        "UPDATE external_tasks SET status = ?, activity = ?, run_id = COALESCE(?, run_id), updated_at = ? WHERE id = ? AND status IN ('running', 'waiting_approval')",
+        [status, activity, runId ?? null, now, id],
+      );
+      if (updated.changes) this.appendEvent(id, status, activity, now);
+    }).immediate();
+  }
+
+  finish(
+    id: string,
+    status: ExternalTaskStatus,
+    activity: string,
+    result: unknown,
+    error?: string,
+  ): void {
+    const db = this.database.db;
+    db.transaction(() => {
+      const now = new Date().toISOString();
+      const updated = db.run(
+        "UPDATE external_tasks SET status = ?, activity = ?, result_json = ?, error = ?, updated_at = ? WHERE id = ? AND status IN ('running', 'waiting_approval')",
+        [
+          status,
+          activity,
+          result === undefined ? null : JSON.stringify(result),
+          error ?? null,
+          now,
+          id,
+        ],
+      );
+      if (updated.changes) this.appendEvent(id, status, activity, now);
+    }).immediate();
+  }
+
+  cancelQueued(owner: string, id: string): boolean {
+    const db = this.database.db;
+    return db
+      .transaction(() => {
+        const now = new Date().toISOString();
+        const updated = db.run(
+          "UPDATE external_tasks SET status = 'cancelled', activity = 'Cancelled before execution', updated_at = ? WHERE owner = ? AND id = ? AND status = 'queued'",
+          [now, owner, id],
+        );
+        if (updated.changes) this.appendEvent(id, "cancelled", "Cancelled before execution", now);
+        return updated.changes > 0;
+      })
+      .immediate();
+  }
+
   /** Claims one task atomically, excluding workspaces already executing. */
   claimNext(): ExternalTask | undefined {
     const db = this.database.db;

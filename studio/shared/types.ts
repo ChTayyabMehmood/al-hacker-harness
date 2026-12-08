@@ -155,3 +155,79 @@ export interface StudioSettings {
   compactMode: boolean;
   allowOpenCodeWritesInDemoWorkspaces: boolean;
 }
+
+export type XiaozhiConnectionState =
+  | "not_configured"
+  | "disconnected"
+  | "connecting"
+  | "ws_connected"
+  | "mcp_initialized"
+  | "ready"
+  | "reconnecting"
+  | "auth_failed"
+  | "connection_failed";
+
+export interface XiaozhiConfigSummary {
+  configured: boolean;
+  endpointMasked: string | null;
+  endpointHost: string | null;
+  protocol: "wss" | "ws" | null;
+  allowInsecureLocalWs: boolean;
+  autoConnect: boolean;
+  autoReconnect: boolean;
+  clientId: string;
+  hasClientCredential: boolean;
+  maxReconnectAttempts: number;
+  reconnectBaseMs: number;
+  reconnectMaxMs: number;
+  keepaliveIntervalMs: number;
+  maxMessageBytes: number;
+}
+
+export interface XiaozhiDiscoveredTool {
+  name: string;
+  description: string;
+  capability: "read" | "write" | "mixed";
+}
+
+export interface XiaozhiDiagnostics {
+  transportSpawned: boolean;
+  childPid: number | null;
+  childCommand: string | null;
+  reconnectAttempts: number;
+  nextReconnectAt: string | null;
+  messagesFromWs: number;
+  messagesToWs: number;
+  pingRequestsForwarded: number;
+  lastWsPingAt: string | null;
+  lastMcpPingAt: string | null;
+  lastToolCallAt: string | null;
+  lastToolName: string | null;
+  lastStderrLines: string[];
+  pythonFallbackProcessCount: number;
+  pythonFallbackPids: number[];
+}
+
+export interface XiaozhiStatusSnapshot {
+  state: XiaozhiConnectionState;
+  mcpInitialized: boolean;
+  ready: boolean;
+  config: XiaozhiConfigSummary;
+  discoveredTools: XiaozhiDiscoveredTool[];
+  authorizedProjects: string[];
+  selectedProject: string | null;
+  capabilities: {
+    read: boolean;
+    write: boolean;
+    backgroundTasks: boolean;
+    memory: boolean;
+    automation: boolean;
+    approvals: boolean;
+  };
+  lastConnectedAt: string | null;
+  lastDisconnectedAt: string | null;
+  lastError: string | null;
+  serverInfo: { name: string; version: string } | null;
+  diagnostics: XiaozhiDiagnostics;
+}
+

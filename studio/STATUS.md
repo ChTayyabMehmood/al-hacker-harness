@@ -14,10 +14,11 @@ Existing repository baseline: Unmodified (verified by pre/post SHA256 checksum d
 | Harness Daemon MCP Adapter | **Verified** | `tests/integration-daemon.test.ts` — connects to live daemon over Streamable HTTP (`16` MCP tools discovered), `projects`, `remember`/`recall`, `automation_create`/`edit`/`pause`/`resume`/`cancel` |
 | OpenCode Specialist Adapter | **Verified** | `tests/backend.test.ts` + live `opencode v2.4.6` — NDJSON event parsing, token breakdown, `OPENCODE_PERMISSION` workspace confinement, cancellation, crash `interrupted` reconciliation on restart |
 | Ink & Ember React Web UI (12 Views) | **Verified in Browser** | Opened `http://127.0.0.1:7420/` in Chromium (`browser` subagent) across desktop (`1280x800`) and mobile (`390x844`): `#token=` hash stripping, reload cookie persistence, all 12 tabs, live host telemetry run, `Automation` preview, backdrop dismiss + desktop resize (`0` console errors) |
+| Native Xiaozhi WebSocket MCP Bridge | **Verified** | `tests/xiaozhi.test.ts` (`5 pass, 0 fail` against real isolated daemon & WS fixture), browser UI verified in MCP tab (`ready` + `16` tools + masked URL + grant/disconnect, `0` console errors), and live `wss://api.xiaozhi.me/mcp/` handshake verified (`mcp_initialized`, `ready`, `16` tools) |
 | Live Demonstrations (Demos 1–9) | **Verified End-to-End** | Live DeepSeek + daemon `--port 7410 --schedules` + OpenCode `v2.4.6`: all 9 demo flows executed and verified |
 
 ## Observed Verification Details
-- **Unit & Integration Suite (`cd studio && bun test`):** `5 pass, 0 fail` (`51` `expect()` calls across `tests/backend.test.ts` and `tests/integration-daemon.test.ts`).
+- **Unit & Integration Suite (`cd studio && bun test tests`):** `10 pass, 0 fail` (`135` `expect()` calls across `tests/backend.test.ts`, `tests/xiaozhi.test.ts`, and `tests/integration-daemon.test.ts`).
 - **Live Browser Checks (`http://127.0.0.1:7420/`):**
   - `0` console errors / uncaught page errors across initial load, reload persistence, all 12 navigation tabs, task inspection, and responsive drawer interactions (`390x844` -> `1280x800`).
   - Browser Demo 1 (`Tell me about my computer.` -> `locrun_a92101a0-5`): returned `completed` (`5,787` tokens) displaying real CPU (`AMD Ryzen 5 7430U`), RAM, disk, OS (`Ubuntu 24.04.5 LTS`), network (`wlp1s0`), and uptime.

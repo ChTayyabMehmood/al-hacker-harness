@@ -43,10 +43,92 @@ export function redactSensitiveText(text: string, extraSecrets: readonly string[
     }
   }
   clean = clean
+    .replace(
+      /(\b(?:wss?|https?):\/\/[^\s"'<>]*?[?&](?:token|access_token|auth|key|secret)=)([^&\s"'<>]+)/gi,
+      "$1[REDACTED_TOKEN]",
+    )
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[REDACTED_JWT]")
     .replace(/\b(sk-[A-Za-z0-9_-]{12,})\b/g, "[REDACTED_KEY]")
     .replace(/\b(Bearer\s+)[A-Za-z0-9._-]{16,}\b/gi, "$1[REDACTED_TOKEN]")
     .replace(/\b([a-f0-9]{64})\b/g, "[REDACTED_HEX64]");
   return clean;
+}
+
+export function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "::1";
+}
+
+export function validateXiaozhiEndpointUrl(rawUrl: string, allowInsecureLocalWs = false): URL {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\r\n\0\s]/.test(trimmed)) {
+    throw new Error("Xiaozhi endpoint URL must not be empty or contain whitespace/control characters.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid Xiaozhi WebSocket URL.");
+  }
+  if (!parsed.hostname) {
+    throw new Error("Xiaozhi endpoint URL must include a valid host.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Xiaozhi endpoint URL must not embed basic-auth userinfo.");
+  }
+  if (parsed.protocol === "wss:") {
+    return parsed;
+  }
+  if (parsed.protocol === "ws:") {
+    if (!allowInsecureLocalWs || !isLoopbackHostname(parsed.hostname)) {
+      throw new Error(
+        "Plain ws:// endpoints are disabled by default. Use wss://, or enable local ws:// only for localhost/127.0.0.1 test fixtures.",
+      );
+    }
+    return parsed;
+  }
+  throw new Error(`Unsupported Xiaozhi endpoint protocol "${parsed.protocol}". Expected wss://.`);
+}
+
+export function extractXiaozhiUrlSecrets(rawUrl: string): string[] {
+  const out = new Set<string>();
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return [];
+  out.add(trimmed);
+  try {
+    const parsed = new URL(trimmed);
+    for (const [key, val] of parsed.searchParams.entries()) {
+      if (/^(token|access_token|auth|key|secret)$/i.test(key) && val.length >= 8) {
+        out.add(val);
+      }
+    }
+  } catch {
+    // Ignore malformed URLs during secret extraction.
+  }
+  return [...out];
+}
+
+export function maskXiaozhiEndpoint(rawUrl: string): {
+  masked: string;
+  host: string;
+  protocol: "wss" | "ws";
+} {
+  const parsed = new URL(rawUrl.trim());
+  const protocol = parsed.protocol === "ws:" ? "ws" : "wss";
+  const maskedUrl = new URL(`${parsed.protocol}//${parsed.host}${parsed.pathname}`);
+  for (const [key, value] of parsed.searchParams.entries()) {
+    if (/^(token|access_token|auth|key|secret)$/i.test(key)) {
+      const suffix = value.length >= 10 ? value.slice(-4) : "";
+      maskedUrl.searchParams.set(key, suffix ? `__BULLETS__${suffix}` : "__BULLETS__");
+    } else {
+      maskedUrl.searchParams.set(key, value);
+    }
+  }
+  return {
+    masked: maskedUrl.toString().replace(/__BULLETS__/g, "••••"),
+    host: parsed.host,
+    protocol,
+  };
 }
 
 export interface StudioSessionEntry {

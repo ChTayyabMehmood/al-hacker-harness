@@ -3,7 +3,14 @@ export function StatusBadge({ status }: { status: string }) {
   let cls = "border-[#2b2b33] text-[#94908a] bg-[#202027]";
   let dot = "bg-[#94908a]";
 
-  if (s === "completed" || s === "active" || s === "approved" || s === "connected") {
+  if (
+    s === "completed" ||
+    s === "active" ||
+    s === "approved" ||
+    s === "connected" ||
+    s === "ready" ||
+    s === "mcp_initialized"
+  ) {
     cls = "border-[#8fbf9f]/35 text-[#8fbf9f] bg-[#8fbf9f]/10";
     dot = "bg-[#8fbf9f]";
   } else if (
@@ -11,11 +18,21 @@ export function StatusBadge({ status }: { status: string }) {
     s === "queued" ||
     s === "waiting_approval" ||
     s === "paused" ||
-    s === "partially_completed"
+    s === "partially_completed" ||
+    s === "connecting" ||
+    s === "ws_connected" ||
+    s === "reconnecting"
   ) {
     cls = "border-[#d9b26a]/35 text-[#d9b26a] bg-[#d9b26a]/10";
     dot = "bg-[#d9b26a]";
-  } else if (s === "failed" || s === "cancelled" || s === "interrupted" || s === "denied") {
+  } else if (
+    s === "failed" ||
+    s === "cancelled" ||
+    s === "interrupted" ||
+    s === "denied" ||
+    s === "auth_failed" ||
+    s === "connection_failed"
+  ) {
     cls = "border-[#d97a7a]/35 text-[#d97a7a] bg-[#d97a7a]/10";
     dot = "bg-[#d97a7a]";
   }

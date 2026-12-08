@@ -10,6 +10,7 @@ import type {
   StudioTaskRecord,
 } from "../../../shared/types.ts";
 import { StatusBadge } from "../components/StatusBadge.tsx";
+import { XiaozhiConnection } from "../components/XiaozhiConnection.tsx";
 import { apiFetch } from "../services/api.ts";
 
 export function NotificationsPage({
@@ -370,6 +371,8 @@ export function McpPage() {
           )}
         </div>
       )}
+
+      <XiaozhiConnection />
     </div>
   );
 }

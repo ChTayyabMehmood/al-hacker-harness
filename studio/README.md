@@ -72,6 +72,11 @@ Open `http://127.0.0.1:5173/#token=...` printed at startup.
 - **ALHACKER Native:** Always executes through ALHACKER.
 - **OpenCode:** Delegates coding work directly to the installed `opencode` binary (`opencode v2.4.6`).
 
+## Native Xiaozhi WebSocket MCP Integration
+- Studio includes a native TypeScript/Bun outbound WebSocket MCP bridge (`backend/integrations/xiaozhi/`) connecting `alhacker mcp serve` directly to Xiaozhi Cloud (`wss://...`) with **no external Python bridge required**.
+- Manage endpoints (stored server-side mode `0600`, masked in UI), dedicated `xiaozhi` project grants, discovered tools, and diagnostics in the **MCP** tab under **Xiaozhi Connections**.
+- See [XIAOZHI.md](./XIAOZHI.md) for full architecture, security rules, and migration notes.
+
 ## Approval & Automation Workflows
 - **Approvals:** Build changes requiring authorization pause in `waiting_approval`. Studio shows an inline prompt in Assistant and in the **Approvals** page requiring a human confirmation modal before invoking `alhacker approvals allow|deny <id>` (with the equivalent CLI command displayed alongside).
 - **Automations:** Supports natural-language preview + explicit confirmation, manual structured creation (`schedule` / `once:` / `every:` / cron, `file`, `condition`, `application`, `webhook`), reusable workflows, pause/resume/edit/cancel, execution history, and persistent notifications.

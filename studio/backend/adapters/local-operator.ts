@@ -26,7 +26,7 @@ export class LocalOperatorAdapter {
     }
   }
 
-  private async runCli(
+  private async runCliRaw(
     args: string[],
     timeoutMs = 20_000,
     cwd?: string,
@@ -50,13 +50,40 @@ export class LocalOperatorAdapter {
         new Response(proc.stderr).text(),
         proc.exited,
       ]);
-      return {
-        code,
-        stdout: this.security.redact(stdout),
-        stderr: this.security.redact(stderr),
-      };
+      return { code, stdout, stderr };
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  private async runCli(
+    args: string[],
+    timeoutMs = 20_000,
+    cwd?: string,
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
+    const raw = await this.runCliRaw(args, timeoutMs, cwd);
+    return {
+      code: raw.code,
+      stdout: this.security.redact(raw.stdout),
+      stderr: this.security.redact(raw.stderr),
+    };
+  }
+
+  private async runCliJsonRaw<T>(args: string[], timeoutMs = 20_000, cwd?: string): Promise<T> {
+    const res = await this.runCliRaw(args, timeoutMs, cwd);
+    const trimmed = res.stdout.trim();
+    if (res.code !== 0 && !trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+      throw new Error(
+        this.security.redact(res.stderr.trim()) || `CLI failed with exit code ${res.code}`,
+      );
+    }
+    try {
+      return JSON.parse(trimmed) as T;
+    } catch {
+      throw new Error(
+        this.security.redact(res.stderr.trim() || trimmed) ||
+          `Unexpected CLI output (exit ${res.code})`,
+      );
     }
   }
 
@@ -149,6 +176,36 @@ export class LocalOperatorAdapter {
     return res.stdout.trim();
   }
 
+  async listHarnessProjects(): Promise<
+    Array<{ id: string; name: string; profile: "coding" | "personal"; mode: "plan" | "build" }>
+  > {
+    const out = await this.runCliJson<{
+      projects?: Array<{
+        id: string;
+        name?: string;
+        profile?: "coding" | "personal";
+        mode?: "plan" | "build";
+      }>;
+    }>(["projects", "list"], 5_000);
+    return (out.projects ?? []).map((p) => ({
+      id: p.id,
+      name: p.name ?? p.id,
+      profile: p.profile ?? "coding",
+      mode: p.mode ?? "plan",
+    }));
+  }
+
+  async setMcpClientProjectGrant(
+    clientId: string,
+    projectId: string,
+    action: "grant" | "revoke",
+  ): Promise<void> {
+    const res = await this.runCli(["mcp", "clients", action, clientId, projectId], 8_000);
+    if (res.code !== 0) {
+      throw new Error(res.stderr.trim() || res.stdout.trim() || `CLI failed (${res.code})`);
+    }
+  }
+
   async listLegacySchedules(): Promise<unknown[]> {
     return this.runCliJson<unknown[]>(["schedule", "list", "--json"], 8_000);
   }
@@ -162,20 +219,42 @@ export class LocalOperatorAdapter {
     clientId = "studio",
     grantProjectIds: readonly string[] = [],
   ): Promise<string | undefined> {
-    const credPath = join(dataDir, "mcp-client.json");
+    return this.ensureClientCredentialFile(
+      join(dataDir, "mcp-client.json"),
+      clientId,
+      grantProjectIds,
+    );
+  }
+
+  /**
+   * Provision or retrieve a distinct daemon MCP client credential persisted at `credPath` (0600).
+   */
+  async ensureClientCredentialFile(
+    credPath: string,
+    clientId: string,
+    grantProjectIds: readonly string[] = [],
+  ): Promise<string | undefined> {
     if (existsSync(credPath)) {
-      const parsed = JSON.parse(readFileSync(credPath, "utf8")) as {
-        clientId?: string;
-        token?: string;
-      };
-      if (parsed.token && /^[a-f0-9]{64}$/.test(parsed.token)) {
-        this.security.registerSecret(parsed.token);
-        for (const p of grantProjectIds) {
-          await this.runCli(["mcp", "clients", "grant", parsed.clientId ?? clientId, p]).catch(
-            () => {},
-          );
+      try {
+        const parsed = JSON.parse(readFileSync(credPath, "utf8")) as {
+          clientId?: string;
+          token?: string;
+        };
+        if (
+          parsed.token &&
+          /^[a-f0-9]{64}$/.test(parsed.token) &&
+          (!parsed.clientId || parsed.clientId === clientId)
+        ) {
+          this.security.registerSecret(parsed.token);
+          for (const p of grantProjectIds) {
+            await this.runCli(["mcp", "clients", "grant", parsed.clientId ?? clientId, p]).catch(
+              () => {},
+            );
+          }
+          return parsed.token;
         }
-        return parsed.token;
+      } catch {
+        // Fall through cleanly to re-provision if corrupted.
       }
     }
 
@@ -184,7 +263,7 @@ export class LocalOperatorAdapter {
 
     let token: string | undefined;
     try {
-      const created = await this.runCliJson<{ client: string; token: string }>([
+      const created = await this.runCliJsonRaw<{ client: string; token: string }>([
         "mcp",
         "clients",
         "add",
@@ -193,7 +272,7 @@ export class LocalOperatorAdapter {
       token = created.token;
     } catch {
       try {
-        const rotated = await this.runCliJson<{ client: string; token: string }>([
+        const rotated = await this.runCliJsonRaw<{ client: string; token: string }>([
           "mcp",
           "clients",
           "rotate",
@@ -205,15 +284,20 @@ export class LocalOperatorAdapter {
       }
     }
 
-    if (token) {
+    if (token && !token.includes("[REDACTED") && /^[A-Za-z0-9._-]{24,}$/.test(token)) {
       this.security.registerSecret(token);
-      mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-      writeFileSync(credPath, JSON.stringify({ clientId, token }, null, 2), { mode: 0o600 });
+      mkdirSync(resolve(credPath, ".."), { recursive: true, mode: 0o700 });
+      writeFileSync(
+        credPath,
+        JSON.stringify({ clientId, token, updatedAt: new Date().toISOString() }, null, 2),
+        { mode: 0o600 },
+      );
       for (const p of grantProjectIds) {
         await this.runCli(["mcp", "clients", "grant", clientId, p]).catch(() => {});
       }
+      return token;
     }
-    return token;
+    return undefined;
   }
 
   /**

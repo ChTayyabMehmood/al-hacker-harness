@@ -81,7 +81,12 @@ export function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const [health, setHealth] = useState<{ mcpConnected?: boolean; openCodeAvailable?: boolean }>({});
+  const [health, setHealth] = useState<{
+    mcpConnected?: boolean;
+    openCodeAvailable?: boolean;
+    xiaozhiState?: string;
+    xiaozhiReady?: boolean;
+  }>({});
   const [conversations, setConversations] = useState<StudioConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | undefined>();
   const [messages, setMessages] = useState<StudioMessage[]>([]);
@@ -205,6 +210,7 @@ export function App() {
     sse.addEventListener("task.updated", handleEvent);
     sse.addEventListener("conversation.updated", handleEvent);
     sse.addEventListener("approval.resolved", handleEvent);
+    sse.addEventListener("xiaozhi.updated", handleEvent);
     const poll = setInterval(handleEvent, 3000);
     return () => {
       sse.close();
@@ -346,6 +352,23 @@ export function App() {
             <span className={`h-2 w-2 rounded-full ${health.openCodeAvailable ? "bg-[#7d9bb5]" : "bg-[#625f5a]"}`} />
             {!collapsed && <span>{health.openCodeAvailable ? "OpenCode Ready" : "OpenCode N/A"}</span>}
           </div>
+          {health.xiaozhiState && health.xiaozhiState !== "not_configured" && (
+            <div className="mt-1 flex items-center gap-2">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  health.xiaozhiReady || health.xiaozhiState === "mcp_initialized"
+                    ? "bg-[#8fbf9f]"
+                    : health.xiaozhiState === "auth_failed" ||
+                        health.xiaozhiState === "connection_failed"
+                      ? "bg-[#d97a7a]"
+                      : health.xiaozhiState === "disconnected"
+                        ? "bg-[#625f5a]"
+                        : "bg-[#d9b26a]"
+                }`}
+              />
+              {!collapsed && <span>Xiaozhi: {health.xiaozhiState}</span>}
+            </div>
+          )}
         </div>
       </aside>
 

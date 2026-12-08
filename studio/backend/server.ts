@@ -10,11 +10,14 @@ import { LocalOperatorAdapter } from "./adapters/local-operator.ts";
 import { OpenCodeAdapter } from "./adapters/opencode.ts";
 import { previewNaturalAutomation } from "./automation-preview.ts";
 import { StudioDatabase } from "./db.ts";
+import { XiaozhiBridgeManager } from "./integrations/xiaozhi/bridge.ts";
 import { StudioOrchestrator } from "./jobs.ts";
+import { createXiaozhiRouter } from "./routes/xiaozhi.ts";
 import { StudioSecurity, safeEqualStrings } from "./security.ts";
 
 export interface StudioServerDeps {
   orchestrator: StudioOrchestrator;
+  xiaozhi?: XiaozhiBridgeManager;
   security: StudioSecurity;
   studioRoot: string;
   serveStatic?: boolean;
@@ -22,6 +25,16 @@ export interface StudioServerDeps {
 
 export function createStudioApp(deps: StudioServerDeps): Hono {
   const { orchestrator, security, studioRoot } = deps;
+  const xiaozhi =
+    deps.xiaozhi ??
+    new XiaozhiBridgeManager({
+      dataDir: security.dataDir,
+      harnessRoot: security.harnessRoot,
+      security,
+      operator: orchestrator.operator,
+      emitEvent: (ev, data) => orchestrator.emit(ev, data),
+      explicitBin: process.env.ALHACKER_BIN,
+    });
   const app = new Hono();
 
   app.use("*", security.middleware());
@@ -33,12 +46,15 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
       orchestrator.opencode.getAvailability(),
       orchestrator.operator.daemonStatus().catch(() => ({ running: false })),
     ]);
+    const xzStatus = xiaozhi.getSnapshot();
     return c.json({
       ok: true,
       name: "alhacker-studio",
       harnessDaemonRunning: daemon.running,
       mcpConnected: mcpStatus.connected,
       mcpToolCount: mcpStatus.tools.length,
+      xiaozhiState: xzStatus.state,
+      xiaozhiReady: xzStatus.ready,
       openCodeAvailable: ocStatus.available,
       openCodeVersion: ocStatus.version ?? null,
     });
@@ -558,6 +574,15 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
     return c.json(status);
   });
 
+  app.route(
+    "/api/xiaozhi",
+    createXiaozhiRouter({
+      bridge: xiaozhi,
+      operator: orchestrator.operator,
+      security,
+    }),
+  );
+
   app.get("/api/approvals", async (c) => {
     const [mcpApprovals, opApprovals] = await Promise.all([
       orchestrator.mcp.listPendingApprovals().catch(() => []),
@@ -765,8 +790,19 @@ export async function startStudioServer(options: {
   const orchestrator = new StudioOrchestrator(db, mcp, operator, opencode, security, defaultSettings);
   orchestratorRef = orchestrator;
 
+  const xiaozhi = new XiaozhiBridgeManager({
+    dataDir,
+    harnessRoot,
+    security,
+    operator,
+    emitEvent: (ev, data) => orchestrator.emit(ev, data),
+    explicitBin: process.env.ALHACKER_BIN,
+  });
+  await xiaozhi.start();
+
   const app = createStudioApp({
     orchestrator,
+    xiaozhi,
     security,
     studioRoot,
     serveStatic: options.serveStatic ?? process.env.STUDIO_SERVE_STATIC === "1",
@@ -785,7 +821,9 @@ export async function startStudioServer(options: {
     host,
     studioToken: security.studioToken,
     orchestrator,
+    xiaozhi,
     async close() {
+      await xiaozhi.stop();
       orchestrator.stop();
       await opencode.close();
       await mcp.disconnect();
@@ -798,10 +836,12 @@ export async function startStudioServer(options: {
 if (import.meta.main) {
   const started = await startStudioServer();
   const baseUrl = `http://${started.host}:${started.port}`;
+  const xz = started.xiaozhi.getSnapshot();
   process.stdout.write(
     `✻ ALHACKER Studio backend listening on ${baseUrl}\n` +
       `  Authenticated URL: ${baseUrl}/#token=${started.studioToken}\n` +
-      `  Harness MCP: ${started.orchestrator.mcp.getStatus().connected ? "connected" : "offline (start daemon: alhacker daemon start --port 7410)"}\n`,
+      `  Harness MCP: ${started.orchestrator.mcp.getStatus().connected ? "connected" : "offline (start daemon: alhacker daemon start --port 7410)"}\n` +
+      `  Xiaozhi Bridge: ${xz.state}${xz.config.endpointHost ? ` (${xz.config.endpointHost})` : ""}\n`,
   );
   const shutdown = () => {
     void started.close().finally(() => process.exit(0));

@@ -1,3 +1,9 @@
+import {
+  automationDefinition,
+  naturalInput,
+  stepsInput,
+  updateDefinition,
+} from "../core/scheduler/automation-spec.ts";
 import { z } from "zod";
 
 export const id = z
@@ -7,6 +13,53 @@ export const id = z
 const objective = z.string().trim().min(1).max(12_000);
 const requestKey = z.string().trim().min(1).max(120).optional();
 export const taskTools = {
+  automation_create: {
+    description:
+      "Create an automation in an authorized project from structured settings or an explicit natural-language schedule.",
+    input: z.object({
+      definition: automationDefinition.optional(),
+      natural: naturalInput.optional(),
+    }),
+  },
+  automation_manage: {
+    description:
+      "List, inspect, edit, pause, resume, cancel, or read history and completion notifications for your automations.",
+    input: z.object({
+      action: z.enum([
+        "list",
+        "show",
+        "edit",
+        "pause",
+        "resume",
+        "cancel",
+        "history",
+        "notifications",
+      ]),
+      automationId: id.optional(),
+      patch: updateDefinition.omit({ automationId: true }).optional(),
+      markRead: z.boolean().default(false),
+    }),
+  },
+  automation_workflow: {
+    description:
+      "Save reusable ordered agent instructions or list saved workflows for your project.",
+    input: z.object({
+      action: z.enum(["list", "save"]),
+      project: id.optional(),
+      id: id.optional(),
+      steps: stepsInput.optional(),
+    }),
+  },
+  automation_emit: {
+    description:
+      "Deliver a named application event to your automations in an authorized project. Repeat with the same event key to deduplicate.",
+    input: z.object({
+      project: id.optional(),
+      event: id,
+      eventKey: z.string().trim().min(1).max(120),
+    }),
+  },
+
   submit_task: {
     description: "Queue an objective in an authorized project and return its durable task ID.",
     input: z.object({ objective, project: id.optional(), requestKey }),

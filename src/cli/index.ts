@@ -11,6 +11,7 @@ import { runDoctorCommand } from "./commands/doctor.ts";
 import { executeHeadlessRun } from "./commands/run.ts";
 
 import { callDaemon } from "../service/client.ts";
+import { registerAutomationCommands } from "./commands/automations.ts";
 import { registerServiceCommands } from "./commands/service.ts";
 
 const program = new Command();
@@ -795,6 +796,7 @@ tasksCmd
   );
 
 registerServiceCommands(program, mcpCmd, tasksCmd);
+registerAutomationCommands(program);
 
 if (import.meta.main) {
   try {

@@ -380,7 +380,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     });
     const slashFrame = setup.captureCharFrame();
     expect(slashFrame).toContain("❯ /connect");
-    expect(slashFrame).toContain("1–8 of 29");
+    expect(slashFrame).toContain("1–8 of 30");
 
     // 2. Single Down arrow immediately highlights /providers.
     await act(async () => {

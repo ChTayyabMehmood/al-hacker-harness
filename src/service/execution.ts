@@ -1,3 +1,5 @@
+import { AutomationScheduler } from "../core/scheduler/automations.ts";
+import { parseNaturalAutomation } from "../core/scheduler/automation-spec.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
@@ -58,6 +60,7 @@ const managedTools = new Set([
 export class ExecutionService {
   private readonly store: ExternalTaskStore;
   private readonly worker: ExternalTaskWorker;
+  private readonly automations: AutomationScheduler;
   private readonly approvals = new Map<string, (allow: boolean) => void>();
   private readonly requestRates = new Map<string, { since: number; count: number }>();
   private readonly db;
@@ -91,6 +94,40 @@ export class ExecutionService {
         );
       })
       .immediate();
+    this.automations = new AutomationScheduler(runtime.db, {
+      workspace: (owner, project) => {
+        const entry = this.projects(owner).find((item) => item.id === project);
+        try {
+          if (
+            entry &&
+            realpathSync(entry.root) === entry.root &&
+            statSync(entry.root).isDirectory()
+          )
+            return entry.root;
+        } catch {
+          // A removed or replaced workspace no longer authorizes automation runs.
+        }
+        return undefined;
+      },
+      enqueue: (request) =>
+        this.submit(
+          request.owner,
+          this.project(request.owner, request.project),
+          request.objective,
+          request.requestKey,
+          request.sessionId,
+        ),
+      cancel: (owner, task) => this.worker.cancel(owner, task),
+      clean: (text) => redactSecrets(text, runtime.credentials.getKnownSecrets()),
+      remember: (owner, project, title, content) =>
+        runtime.memory.save({
+          scope: "project",
+          workspaceRoot: `service-memory:${owner}:${project}`,
+          title,
+          content,
+          knownSecrets: runtime.credentials.getKnownSecrets(),
+        }),
+    });
     this.worker.wake();
   }
 
@@ -321,6 +358,16 @@ export class ExecutionService {
     };
   }
 
+  tickAutomations(): void {
+    this.automations.tick();
+  }
+
+  triggerWebhook(id: string, token: string, key: string) {
+    const response = this.automations.fireWebhook(id, token, key);
+    this.audit("webhook", "automation_trigger", true);
+    return response;
+  }
+
   queueSchedules(): void {
     this.runtime.scheduler.queueDue((task) => {
       const project = this.projects(LOCAL_OWNER).find(
@@ -472,6 +519,52 @@ export class ExecutionService {
     selected?: string,
   ): Record<string, unknown> {
     switch (name) {
+      case "automation_create": {
+        const input = taskTools.automation_create.input.parse(raw);
+        if (Boolean(input.definition) === Boolean(input.natural))
+          throw new HarnessError("VALIDATION_ERROR", "Supply one automation definition");
+        const spec =
+          input.definition ?? (input.natural ? parseNaturalAutomation(input.natural) : undefined);
+        if (!spec) throw new HarnessError("VALIDATION_ERROR", "Automation definition is required");
+        return this.automations.create(
+          owner,
+          this.project(owner, spec.project ?? selected).id,
+          spec,
+        );
+      }
+      case "automation_manage": {
+        const input = taskTools.automation_manage.input.parse(raw);
+        if (input.action === "list") return this.automations.list(owner);
+        if (input.action === "notifications")
+          return this.automations.notifications(owner, input.markRead);
+        if (!input.automationId)
+          throw new HarnessError("VALIDATION_ERROR", "Automation ID is required");
+        if (input.action === "show") return this.automations.show(owner, input.automationId);
+        if (input.action === "history") return this.automations.history(owner, input.automationId);
+        if (input.action === "edit")
+          return this.automations.update(owner, {
+            ...input.patch,
+            automationId: input.automationId,
+          });
+        return this.automations.setState(owner, input.automationId, input.action);
+      }
+      case "automation_workflow": {
+        const input = taskTools.automation_workflow.input.parse(raw);
+        const project = this.project(owner, input.project ?? selected).id;
+        if (input.action === "list") return this.automations.workflows(owner, project);
+        if (!input.id || !input.steps)
+          throw new HarnessError("VALIDATION_ERROR", "A workflow ID and steps are required");
+        return this.automations.saveWorkflow(owner, project, input.id, input.steps);
+      }
+      case "automation_emit": {
+        const input = taskTools.automation_emit.input.parse(raw);
+        return this.automations.emit(
+          owner,
+          this.project(owner, input.project ?? selected).id,
+          input.event,
+          input.eventKey,
+        );
+      }
       case "list_projects":
         return {
           projects: this.projects(owner).map(({ id, name, profile, mode }) => ({

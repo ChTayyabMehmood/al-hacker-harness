@@ -18,6 +18,7 @@ export type CanonicalSlashCommand =
   | "/tasks"
   | "/projects"
   | "/approvals"
+  | "/automations"
   | "/daemon"
   | "/skills"
   | "/commands"
@@ -135,6 +136,12 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
     command: "/approvals",
     aliases: [],
     description: "Review or decide persistent task approvals",
+    available: true,
+  },
+  {
+    command: "/automations",
+    aliases: [],
+    description: "Create, inspect, pause, or cancel daemon automations",
     available: true,
   },
   {

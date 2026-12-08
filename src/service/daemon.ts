@@ -97,15 +97,14 @@ export function startDaemon(
         }
       },
     });
-    const scheduler = options.schedules
-      ? setInterval(() => {
-          try {
-            execution.queueSchedules();
-          } catch (error) {
-            process.stderr.write(`Schedule queue: ${publicError(error)}\n`);
-          }
-        }, 1000)
-      : undefined;
+    const scheduler = setInterval(() => {
+      try {
+        execution.tickAutomations();
+        if (options.schedules) execution.queueSchedules();
+      } catch (error) {
+        process.stderr.write(`Schedule queue: ${publicError(error)}\n`);
+      }
+    }, 1000);
     function close() {
       closing ??= (async () => {
         clearInterval(scheduler);

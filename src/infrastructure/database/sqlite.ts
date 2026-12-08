@@ -519,6 +519,41 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 7,
+    name: "automation_runs",
+    sql: `
+      CREATE TABLE automation_workflows (
+        owner TEXT NOT NULL, project TEXT NOT NULL REFERENCES service_projects(id),
+        id TEXT NOT NULL, steps TEXT NOT NULL, PRIMARY KEY(owner, project, id)
+      );
+      CREATE TABLE automations (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL, project TEXT NOT NULL REFERENCES service_projects(id),
+        name TEXT NOT NULL, trigger_json TEXT NOT NULL, steps TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('active', 'paused', 'cancelled', 'completed')),
+        next_check INTEGER, observation TEXT, credential_hash TEXT,
+        max_runs INTEGER NOT NULL, notify INTEGER NOT NULL, remember_result INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE INDEX idx_automation_due ON automations(state, next_check);
+      CREATE TABLE automation_runs (
+        id TEXT PRIMARY KEY, automation_id TEXT NOT NULL REFERENCES automations(id),
+        occurrence TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
+        state TEXT NOT NULL, steps TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0,
+        session_id TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(automation_id, occurrence)
+      );
+      CREATE UNIQUE INDEX idx_automation_active_run ON automation_runs(automation_id) WHERE state = 'running';
+      CREATE TABLE automation_run_steps (
+        run_id TEXT NOT NULL REFERENCES automation_runs(id), step INTEGER NOT NULL,
+        task_id TEXT NOT NULL REFERENCES external_tasks(id), PRIMARY KEY(run_id, step)
+      );
+      CREATE TABLE automation_notifications (
+        run_id TEXT PRIMARY KEY REFERENCES automation_runs(id), created_at TEXT NOT NULL,
+        outcome TEXT NOT NULL, read_at TEXT
+      );
+    `,
+  },
+
 ];
 
 export function getDefaultDbPath(): string {

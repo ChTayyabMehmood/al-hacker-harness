@@ -82,7 +82,7 @@ test("separate daemon accepts SDK MCP clients, approves tools locally, continues
     const other = await connect(opened.mcpPort, bob);
     const unauthorized = await fetch(`http://127.0.0.1:${opened.mcpPort}/mcp`);
     expect(unauthorized.status).toBe(401);
-    expect((await http.listTools()).tools).toHaveLength(12);
+    expect((await http.listTools()).tools).toHaveLength(16);
     expect(await call(http, "get_system_info")).toMatchObject({
       platform: process.platform,
       architecture: process.arch,
@@ -119,7 +119,7 @@ test("separate daemon accepts SDK MCP clients, approves tools locally, continues
         env: { ...env, ALHACKER_MCP_TOKEN: alice } as Record<string, string>,
       }),
     );
-    expect((await stdio.listTools()).tools).toHaveLength(12);
+    expect((await stdio.listTools()).tools).toHaveLength(16);
     await http.close();
     await eventually(
       () => call(stdio, "get_task_status", { taskId }),

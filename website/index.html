@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pakistan — Land of the Pure</title>
+<meta name="description" content="A single-page guide to Pakistan: provinces, landscapes, heritage, culture and travel." />
+<style>
+  :root {
+    --ink: #0d0f10;
+    --ink-soft: #1a1d1f;
+    --cream: #f5f0e6;
+    --muted: #a8a29a;
+    --green: #01411c;
+    --green-bright: #0a5c2c;
+    --ember: #e0803c;
+    --line: rgba(245, 240, 230, 0.12);
+    --radius: 14px;
+    --max: 1120px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--cream);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--ember); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .wrap {
+    width: 100%;
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(13, 15, 16, 0.88);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    height: 64px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--cream);
+    font-size: 1.05rem;
+  }
+
+  .brand .flag {
+    width: 26px;
+    height: 18px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #01411c 0 25%, #f5f0e6 25% 100%);
+    position: relative;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    flex: none;
+  }
+
+  .brand .flag::after {
+    content: "";
+    position: absolute;
+    right: 5px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: -3px -1px 0 -1.5px #f5f0e6;
+  }
+
+  nav ul {
+    display: flex;
+    gap: 22px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 0.92rem;
+  }
+
+  nav ul a { color: var(--muted); }
+  nav ul a:hover { color: var(--cream); text-decoration: none; }
+
+  @media (max-width: 760px) {
+    nav ul { display: none; }
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    position: relative;
+    padding: 96px 0 88px;
+    background:
+      radial-gradient(900px 480px at 78% 8%, rgba(10, 92, 44, 0.55), transparent 70%),
+      radial-gradient(700px 400px at 6% 92%, rgba(224, 128, 60, 0.18), transparent 70%),
+      linear-gradient(180deg, #0d0f10 0%, #101413 55%, #0d0f10 100%);
+    border-bottom: 1px solid var(--line);
+    overflow: hidden;
+  }
+
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px 0;
+    height: 120px;
+    background: linear-gradient(180deg, transparent, var(--ink));
+    pointer-events: none;
+  }
+
+  .kicker {
+    display: inline-block;
+    font-size: 0.75rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ember);
+    border: 1px solid rgba(224, 128, 60, 0.35);
+    border-radius: 999px;
+    padding: 5px 14px;
+    margin-bottom: 22px;
+  }
+
+  h1 {
+    font-size: clamp(2.4rem, 6vw, 4.1rem);
+    line-height: 1.08;
+    margin: 0 0 18px;
+    letter-spacing: -0.02em;
+    max-width: 16ch;
+  }
+
+  h1 span {
+    background: linear-gradient(100deg, #f5f0e6, #9fd8a8);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .lede {
+    font-size: clamp(1rem, 2vw, 1.15rem);
+    color: var(--muted);
+    max-width: 62ch;
+    margin: 0 0 34px;
+  }
+
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+
+  .btn {
+    display: inline-block;
+    padding: 12px 22px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    border: 1px solid transparent;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+
+  .btn-primary { background: var(--green-bright); color: #f5f0e6; }
+  .btn-primary:hover { background: #0d6f36; }
+
+  .btn-ghost { border-color: var(--line); color: var(--cream); }
+  .btn-ghost:hover { border-color: rgba(245, 240, 230, 0.35); }
+
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    margin-top: 56px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .hero-stats div {
+    background: #0f1213;
+    padding: 18px 20px;
+  }
+
+  .hero-stats strong {
+    display: block;
+    font-size: 1.45rem;
+    letter-spacing: -0.01em;
+  }
+
+  .hero-stats small {
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+
+  /* ---------- Sections ---------- */
+  section { padding: 76px 0; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: 0; }
+
+  .section-head { margin-bottom: 38px; }
+
+  .section-head h2 {
+    font-size: clamp(1.6rem, 3.4vw, 2.2rem);
+    margin: 0 0 10px;
+    letter-spacing: -0.015em;
+  }
+
+  .section-head p { color: var(--muted); margin: 0; max-width: 66ch; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 18px;
+  }
+
+  .card {
+    background: linear-gradient(180deg, #14181a, #101314);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+
+  .card:hover {
+    border-color: rgba(10, 92, 44, 0.65);
+    transform: translateY(-2px);
+  }
+
+  .card h3 { margin: 0 0 8px; font-size: 1.08rem; letter-spacing: -0.01em; }
+  .card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+
+  .tag {
+    display: inline-block;
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ember);
+    background: rgba(224, 128, 60, 0.1);
+    border-radius: 999px;
+    padding: 3px 10px;
+    margin-bottom: 12px;
+  }
+
+  /* ---------- Province list ---------- */
+  .provinces { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+
+  .province {
+    display: grid;
+    grid-template-columns: 1.2fr 2fr auto;
+    gap: 18px;
+    align-items: baseline;
+    background: #0f1213;
+    padding: 18px 22px;
+  }
+
+  .province b { font-size: 1rem; }
+  .province span { color: var(--muted); font-size: 0.92rem; }
+  .province em { color: var(--cream); font-style: normal; font-size: 0.88rem; white-space: nowrap; }
+
+  @media (max-width: 720px) {
+    .province { grid-template-columns: 1fr; gap: 4px; }
+  }
+
+  /* ---------- Table ---------- */
+  .table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+
+  th, td { text-align: left; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+
+  th {
+    background: #14181a;
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+
+  /* ---------- Timeline ---------- */
+  .timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+
+  .timeline li { position: relative; padding: 0 0 26px 28px; }
+  .timeline li:last-child { padding-bottom: 0; }
+
+  .timeline li::before {
+    content: "";
+    position: absolute;
+    left: -7px;
+    top: 8px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--green-bright);
+    box-shadow: 0 0 0 4px rgba(10, 92, 44, 0.18);
+  }
+
+  .timeline time {
+    display: block;
+    font-size: 0.76rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ember);
+    margin-bottom: 4px;
+  }
+
+  .timeline p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+  .timeline b { color: var(--cream); }
+
+  /* ---------- CTA band ---------- */
+  .band {
+    background:
+      radial-gradient(600px 260px at 20% 0%, rgba(10, 92, 44, 0.45), transparent 70%),
+      #101413;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 40px;
+    text-align: center;
+  }
+
+  .band h2 { margin: 0 0 10px; font-size: clamp(1.4rem, 3vw, 1.9rem); }
+  .band p { margin: 0 0 22px; color: var(--muted); }
+
+  /* ---------- Footer ---------- */
+  footer { padding: 34px 0 46px; color: var(--muted); font-size: 0.86rem; }
+
+  .footer-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    justify-content: space-between;
+    align-items: center;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top"><span class="flag" aria-hidden="true"></span> Pakistan</a>
+    <nav aria-label="Main navigation">
+      <ul>
+        <li><a href="#provinces">Provinces</a></li>
+        <li><a href="#landscapes">Landscapes</a></li>
+        <li><a href="#heritage">Heritage</a></li>
+        <li><a href="#culture">Culture</a></li>
+        <li><a href="#facts">Facts</a></li>
+        <li><a href="#history">History</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="wrap">
+      <span class="kicker">Islamic Republic of Pakistan</span>
+      <h1>From the <span>Karakoram</span> to the Arabian Sea</h1>
+      <p class="lede">
+        Pakistan is a country of extreme contrast: five of the world's fourteen
+        eight-thousand-metre peaks, one of the oldest urban civilisations on Earth,
+        deserts that roll into the same horizon as glacial valleys, and a population
+        of more than 240 million people speaking over 70 languages.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#provinces">Explore the provinces</a>
+        <a class="btn btn-ghost" href="#facts">Quick facts</a>
+      </div>
+
+      <div class="hero-stats">
+        <div><strong>240M+</strong><small>Population</small></div>
+        <div><strong>881,913 km²</strong><small>Area</small></div>
+        <div><strong>5</strong><small>8,000 m peaks</small></div>
+        <div><strong>1947</strong><small>Independence</small></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROVINCES -->
+  <section id="provinces">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Provinces &amp; Territories</h2>
+        <p>Four provinces plus the federal capital territory and the administered regions of Gilgit-Baltistan and Azad Jammu &amp; Kashmir.</p>
+      </div>
+
+      <div class="provinces">
+        <div class="province">
+          <b>Punjab</b>
+          <span>Breadbasket of the country; Lahore, the Mughal garden city, is its capital.</span>
+          <em>Capital: Lahore</em>
+        </div>
+        <div class="province">
+          <b>Sindh</b>
+          <span>Indus delta, Mohenjo-daro and Karachi — the financial and port hub.</span>
+          <em>Capital: Karachi</em>
+        </div>
+        <div class="province">
+          <b>Khyber Pakhtunkhwa</b>
+          <span>Hindu Kush valleys, Swat, Chitral, Peshawar and the Khyber Pass.</span>
+          <em>Capital: Peshawar</em>
+        </div>
+        <div class="province">
+          <b>Balochistan</b>
+          <span>Largest by area: Makran coast, Hingol, Quetta's fruit orchards and mineral wealth.</span>
+          <em>Capital: Quetta</em>
+        </div>
+        <div class="province">
+          <b>Islamabad Capital Territory</b>
+          <span>Planned capital city at the foot of the Margalla Hills, since 1960s.</span>
+          <em>Capital: Islamabad</em>
+        </div>
+        <div class="province">
+          <b>Gilgit-Baltistan</b>
+          <span>Karakoram, K2, Hunza, Skardu and the Baltit Fort.</span>
+          <em>Admin centre: Gilgit</em>
+        </div>
+        <div class="province">
+          <b>Azad Jammu &amp; Kashmir</b>
+          <span>Neelum Valley, Muzaffarabad and the Pir Panjal foothills.</span>
+          <em>Capital: Muzaffarabad</em>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LANDSCAPES -->
+  <section id="landscapes">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Landscapes</h2>
+        <p>Three of the planet's greatest mountain ranges — the Karakoram, the Hindu Kush and the Himalaya — meet in the north.</p>
+      </div>
+
+      <div class="grid">
+        <article class="card">
+          <span class="tag">North</span>
+          <h3>K2 &amp; the Karakoram</h3>
+          <p>At 8,611 m K2 is the second-highest mountain on Earth and the hardest of the eight-thousanders. The Concordia amphitheatre is a natural cathedral of ice and granite.</p>
+        </article>
+        <article class="card">
+          <span class="tag">North</span>
+          <h3>Hunza Valley</h3>
+          <p>Apricot terraces, the 700-year-old Baltit Fort and the 21st-century Attabad Lake — a valley reshaped by a single landslide in 2010.</p>
+        </article>
+        <article class="card">
+          <span class="tag">North</span>
+          <h3>Fairy Meadows</h3>
+          <p>Alpine grassland facing Nanga Parbat (8,126 m), reached by a jeep trail and a footbridge over the Raikot glacial stream.</p>
+        </article>
+        <article class="card">
+          <span class="tag">South</span>
+          <h3>Indus River &amp; Delta</h3>
+          <p>The Indus rises in Tibet and runs 3,180 km to the Arabian Sea, feeding the world's largest contiguous irrigation canal network.</p>
+        </article>
+        <article class="card">
+          <span class="tag">Central</span>
+          <h3>Thar Desert</h3>
+          <p>Sand dunes bordering India in Sindh, home to peacocks, the chinkara gazelle and a distinctly Rajasthani-influenced folk tradition.</p>
+        </article>
+        <article class="card">
+          <span class="tag">West</span>
+          <h3>Hingol &amp; Makran</h3>
+          <p>Balochistan's coastal canyon country: mud volcanoes, the Princess of Hope rock formation and the Nani Mandir Hindu temple caves.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- HERITAGE -->
+  <section id="heritage">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Heritage</h2>
+        <p>UNESCO World Heritage sites spanning the Bronze Age, the Buddhist Gandhara period and the Mughal empire.</p>
+      </div>
+
+      <div class="grid">
+        <article class="card">
+          <span class="tag">c. 2500 BCE</span>
+          <h3>Mohenjo-daro</h3>
+          <p>One of the largest settlements of the Indus Valley Civilisation, complete with grid streets, covered drains and the Great Bath.</p>
+        </article>
+        <article class="card">
+          <span class="tag">c. 2500 BCE</span>
+          <h3>Harappa</h3>
+          <p>The Sahiwal-district city that gave the Indus Valley Civilisation its other name, and its first excavated site in the 1920s.</p>
+        </article>
+        <article class="card">
+          <span class="tag">1st century CE</span>
+          <h3>Taxila</h3>
+          <p>Gandharan archaeology: Sirkap, Dharmarajika stupa, and a synthesis of Hellenistic, Persian and Buddhist art.</p>
+        </article>
+        <article class="card">
+          <span class="tag">2nd century CE</span>
+          <h3>Takht-i-Bahi</h3>
+          <p>A hilltop Buddhist monastic complex near Mardan, unusually well preserved because of its remote siting.</p>
+        </article>
+        <article class="card">
+          <span class="tag">1981</span>
+          <h3>Lahore Fort &amp; Shalimar Gardens</h3>
+          <p>Mughal architecture at its peak: the Sheesh Mahal, the Naulakha Pavilion and three-tiered water gardens laid out under Shah Jahan.</p>
+        </article>
+        <article class="card">
+          <span class="tag">c. 1600 BCE</span>
+          <h3>Makli Necropolis</h3>
+          <p>One of the largest funerary sites in the world — around half a million tombs near Thatta, carved in sandstone and glazed tile.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- CULTURE -->
+  <section id="culture">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Culture &amp; Food</h2>
+        <p>Regional traditions that shift sharply every few hundred kilometres, but share hospitality as a hard rule.</p>
+      </div>
+
+      <div class="grid">
+        <article class="card">
+          <h3>Music</h3>
+          <p>Qawwali, ghazal and folk traditions — from Nusrat Fateh Ali Khan's Sufi qawwali to Pashto rabab and Sindhi bhajan.</p>
+        </article>
+        <article class="card">
+          <h3>Languages</h3>
+          <p>Urdu is the national language; English is official. Punjabi, Pashto, Sindhi, Saraiki, Balochi and over 60 others are mother tongues.</p>
+        </article>
+        <article class="card">
+          <h3>Food</h3>
+          <p>Biryani, haleem, nihari, chapli kebab, saag with makki roti, and Karachi's street-side grill culture.</p>
+        </article>
+        <article class="card">
+          <h3>Festivals</h3>
+          <p>Eid-ul-Fitr and Eid-ul-Adha, Basant in Punjab, Shandur Polo Festival, and the urs gatherings at Sufi shrines.</p>
+        </article>
+        <article class="card">
+          <h3>Craft</h3>
+          <p>Multan blue pottery, Sindhi ajrak block-printing, Chiniot woodwork, Peshawari chappal leatherwork.</p>
+        </article>
+        <article class="card">
+          <h3>Sport</h3>
+          <p>Cricket is the national obsession; hockey is the official national sport, with polo in the northern valleys.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- FACTS -->
+  <section id="facts">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Quick Facts</h2>
+        <p>Figures are approximate and intended as orientation, not an authoritative reference.</p>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Category</th><th>Detail</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Official name</td><td>Islamic Republic of Pakistan</td></tr>
+            <tr><td>Capital</td><td>Islamabad</td></tr>
+            <tr><td>Largest city</td><td>Karachi</td></tr>
+            <tr><td>Area</td><td>881,913 km² (including administered territories)</td></tr>
+            <tr><td>Population</td><td>240+ million</td></tr>
+            <tr><td>National language</td><td>Urdu</td></tr>
+            <tr><td>Official languages</td><td>Urdu and English</td></tr>
+            <tr><td>Currency</td><td>Pakistani Rupee (PKR)</td></tr>
+            <tr><td>Calling code</td><td>+92</td></tr>
+            <tr><td>Borders</td><td>India, China, Afghanistan, Iran</td></tr>
+            <tr><td>Coastline</td><td>Arabian Sea, roughly 1,046 km</td></tr>
+            <tr><td>Time zone</td><td>PKT (UTC+05:00)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="history">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>A Short Timeline</h2>
+        <p>Roughly five thousand years in seven entries.</p>
+      </div>
+
+      <ol class="timeline">
+        <li>
+          <time>c. 2500 BCE</time>
+          <b>Indus Valley Civilisation</b>
+          <p>Mohenjo-daro and Harappa flourish with planned cities, standardised weights and undeciphered script.</p>
+        </li>
+        <li>
+          <time>c. 330 BCE</time>
+          <b>Gandhara and the Silk Road</b>
+          <p>Taxila becomes a crossroads for Greek, Persian and Buddhist culture after Alexander's campaigns.</p>
+        </li>
+        <li>
+          <time>711 CE</time>
+          <b>Islam arrives in Sindh</b>
+          <p>Muhammad bin Qasim's conquest of Sindh begins a long process of cultural and religious transformation.</p>
+        </li>
+        <li>
+          <time>1526–1857</time>
+          <b>Mughal era</b>
+          <p>Lahore Fort, Shalimar Gardens and Badshahi Mosque are built; the empire later gives way to British rule.</p>
+        </li>
+        <li>
+          <time>14 August 1947</time>
+          <b>Independence</b>
+          <p>Pakistan emerges from the partition of British India, with Karachi as its first capital.</p>
+        </li>
+        <li>
+          <time>1960s</time>
+          <b>Islamabad is built</b>
+          <p>The capital moves north to a purpose-planned city designed by Constantinos Doxiadis' team.</p>
+        </li>
+        <li>
+          <time>Today</time>
+          <b>A young nation</b>
+          <p>One of the world's largest young populations, with a fast-growing technology and freelancing sector.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section id="visit">
+    <div class="wrap">
+      <div class="band">
+        <h2>See it in person</h2>
+        <p>The northern valleys open from May to October; the southern coast and heritage sites are best from November to March.</p>
+        <a class="btn btn-primary" href="#top">Back to top</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap footer-row">
+    <span>© <span id="year">2026</span> Pakistan — a static demo page.</span>
+    <span>Single HTML file · no build step · no external assets</span>
+  </div>
+</footer>
+
+<script>
+  document.getElementById("year").textContent = new Date().getFullYear();
+</script>
+
+</body>
+</html>

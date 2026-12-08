@@ -54,11 +54,26 @@ export function serveTaskMcp(service: ExecutionService, port: number) {
       const url = new URL(request.url);
       const host = request.headers.get("host");
       const origin = request.headers.get("origin");
-      if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
       if (host !== url.host || url.hostname !== "127.0.0.1" || (origin && origin !== url.origin)) {
         return new Response("Origin rejected", { status: 403 });
       }
       const auth = request.headers.get("authorization");
+      const webhook = /^\/automation-hooks\/(auto_[a-f0-9-]+)$/.exec(url.pathname)?.[1];
+      if (webhook) {
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        const key = request.headers.get("idempotency-key")?.trim();
+        if (!key || key.length > 120)
+          return new Response("Idempotency-Key is required", { status: 400 });
+        if (!auth?.startsWith("Bearer ")) return new Response("Unauthorized", { status: 401 });
+        try {
+          const result = service.triggerWebhook(webhook, auth.slice(7), key);
+          return Response.json(result, { status: result.duplicate ? 200 : 202 });
+        } catch (error) {
+          const status = error instanceof HarnessError && error.code === "CONFLICT" ? 409 : 403;
+          return Response.json({ error: publicError(error) }, { status });
+        }
+      }
+      if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
       const owner = service.identify(auth?.startsWith("Bearer ") ? auth.slice(7) : null);
       if (!owner)
         return new Response("Unauthorized", {

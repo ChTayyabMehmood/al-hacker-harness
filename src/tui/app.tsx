@@ -435,6 +435,33 @@ export function AppShell({
           }
           return;
         }
+        case "/automations": {
+          const [action, automationId] = args.trim().split(/\s+/);
+          try {
+            const create = action === "create";
+            const input = create
+              ? {
+                  natural: {
+                    request: args.trim().slice(6).trim(),
+                    project: serviceProject.current,
+                  },
+                }
+              : {
+                  action: action || "list",
+                  automationId,
+                  markRead: action === "notifications" && automationId === "read",
+                };
+            const result = await callDaemon({
+              action: "tool",
+              name: create ? "automation_create" : "automation_manage",
+              input,
+            });
+            pushSystemMessage(JSON.stringify(result, null, 2));
+          } catch (error) {
+            pushSystemMessage(error instanceof Error ? error.message : String(error), "error");
+          }
+          return;
+        }
         case "/tasks":
         case "/projects":
         case "/approvals":

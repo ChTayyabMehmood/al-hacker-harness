@@ -32,8 +32,10 @@ export class StudioDatabase {
     }
     this.db = new Database(dbPath, { create: true });
     this.db.run("PRAGMA busy_timeout = 8000");
-    this.db.run("PRAGMA journal_mode = WAL");
-    this.db.run("PRAGMA synchronous = NORMAL");
+    const journalRow = this.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
+    if (journalRow?.journal_mode?.toLowerCase() !== "wal") {
+      this.db.run("PRAGMA journal_mode = WAL");
+    }
     this.db.run("PRAGMA foreign_keys = ON");
     this.migrate();
   }

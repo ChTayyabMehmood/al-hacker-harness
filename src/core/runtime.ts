@@ -108,6 +108,7 @@ import type { ArtifactStoreRef, ToolDefinition } from "./tools/types.ts";
 
 export interface HarnessRuntimeOptions {
   managedExecution?: boolean;
+  skipReconcile?: boolean;
   workspaceRoot?: string;
   userDataDir?: string;
   dbPath?: string;
@@ -188,7 +189,12 @@ export class HarnessRuntime {
     this.logger = options.logger ?? createLogger({ destination: "silent" });
     this.db = new HarnessDatabase(options.dbPath);
     this.managedExecution = options.managedExecution ?? false;
-    this.db.reconcileInterruptedRuns(this.managedExecution ? "managed" : "local");
+    if (!options.skipReconcile) {
+      this.db.reconcileInterruptedRuns(
+        this.managedExecution ? "managed" : "local",
+        new Set(this.activeRunsById.keys()),
+      );
+    }
 
     this.events = new RuntimeEventDispatcher();
     this.permissions = new PermissionEngine();
@@ -436,6 +442,7 @@ export class HarnessRuntime {
         : () => {};
 
     const runId = `run_${randomUUID().slice(0, 12)}`;
+    const releaseRunLease = !this.managedExecution ? this.db.acquireLocalRunLease(runId) : () => {};
     const controller = new AbortController();
     const budgets = this.managedExecution
       ? { ...this.config.budgets, maxTotalTokens: this.config.budgets.maxTotalTokens ?? 40_000 }
@@ -551,6 +558,7 @@ export class HarnessRuntime {
         clearTimeout(deadline);
         this.activeRunsBySession.delete(session.id);
         this.activeRunsById.delete(runId);
+        releaseRunLease();
         unlock();
       }
     }

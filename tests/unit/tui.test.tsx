@@ -345,6 +345,16 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
   test("regression: slash menu shows full window with single-arrow scroll, Enter runs prefix /doct, and /connect supports paste", async () => {
     const ws = mkdtempSync(join(tmpdir(), "alhacker-tui-ux-"));
     dirs.push(ws);
+    const prevHome = process.env.ALHACKER_HOME;
+    const prevDataDir = process.env.ALHACKER_DATA_DIR;
+    process.env.ALHACKER_HOME = ws;
+    process.env.ALHACKER_DATA_DIR = join(ws, ".alhacker");
+    cleanups.push(() => {
+      if (prevHome === undefined) delete process.env.ALHACKER_HOME;
+      else process.env.ALHACKER_HOME = prevHome;
+      if (prevDataDir === undefined) delete process.env.ALHACKER_DATA_DIR;
+      else process.env.ALHACKER_DATA_DIR = prevDataDir;
+    });
 
     const rt = new HarnessRuntime({
       dbPath: ":memory:",

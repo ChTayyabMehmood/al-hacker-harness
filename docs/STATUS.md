@@ -2,6 +2,15 @@
 
 Updated 2026-12-08.
 
+## Multi-process SQLite concurrency hardening — verified on Linux x64
+
+- Fixed `SQLITE_BUSY` / `SQLITE_BUSY_SNAPSHOT` ("database is locked") during simultaneous TUI, daemon (`service_audit` / scheduler / automations), Studio, and CLI execution against `~/.alhacker/alhacker.sqlite`:
+  - `HarnessDatabase` (`src/infrastructure/database/sqlite.ts`) now sets `PRAGMA busy_timeout = 5000` before checking `PRAGMA journal_mode` (only issuing `PRAGMA journal_mode = WAL` when not already `wal`) while preserving default SQLite `FULL` durability (`PRAGMA synchronous = 2`).
+  - `migrate()` checks `sqlite_master` and `schema_migrations` read-only before opening an immediate transaction when migrations are needed, avoiding unnecessary write locks on already-current DB initialization.
+  - All `HarnessDatabase` read-then-write transactions (including `appendMessage`, `upsertMemory`, `reconcileInterruptedRuns`, `createSession`, `deleteSession`, `saveContextSummary`, `recordToolCallOutcome`, `claimScheduleLease`, and `recordScheduleRun`) execute with `tx.immediate()`.
+  - `HarnessRuntime` (`src/core/runtime.ts`) supports `skipReconcile: true` on read-only CLI commands (`doctor`, `sessions list`, `skills list/inspect`, `commands list`, `agents list`, `schedule list/history`, `mcp list/inspect`, `tasks list`) and holds cross-process `local-run-locks/{runId}.sqlite` (`BEGIN IMMEDIATE`) leases for non-managed runs so `reconcileInterruptedRuns` never interrupts active runs owned by another live OS process while still recovering crashed/orphaned runs.
+- Verified in `tests/integration/sqlite-concurrency.test.ts` (`3 pass, 0 fail`), full suite `bun test` (`122 pass, 1 skip, 0 fail`), `bun run format:check`, `bun run lint`, `bun run typecheck`, `bun run build`, `bun run doctor`, and live simultaneous execution alongside running TUI, Daemon (`--port 7410 --schedules`), Studio, OpenCode (`v2.4.6`), and Xiaozhi (`alhacker mcp serve`).
+
 ## Persistent execution and MCP — verified on Linux x64
 
 - SQLite migration 6 adds project registration and aliases, client identities and grants, managed session ownership, persistent approvals, and local audit records. The daemon uses the existing queue, worker, runtime, scheduler, and session store. It coordinates registered workspace execution with local Build runs, claims one task at a time, and waits for active work to stop during shutdown.

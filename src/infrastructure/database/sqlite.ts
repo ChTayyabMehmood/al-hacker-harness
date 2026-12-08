@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AgentProfileId, CodingMode } from "../../config/schema.ts";
 import { getDefaultDataDir } from "../credentials/store.ts";
@@ -553,7 +553,6 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
-
 ];
 
 export function getDefaultDbPath(): string {
@@ -576,29 +575,39 @@ export class HarnessDatabase {
       mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
     }
     this.db = new Database(dbPath, { create: true });
-    this.db.run("PRAGMA journal_mode = WAL;");
-    this.db.run("PRAGMA foreign_keys = ON;");
+    // Configure busy_timeout first so WAL verification/setup waits under contention.
     this.db.run("PRAGMA busy_timeout = 5000;");
+    const journal = this.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
+    if (journal?.journal_mode?.toLowerCase() !== "wal") {
+      this.db.run("PRAGMA journal_mode = WAL;");
+    }
+    this.db.run("PRAGMA foreign_keys = ON;");
     this.migrate();
   }
 
   private migrate(): void {
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        version INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        applied_at TEXT NOT NULL
-      );
-    `);
-
-    const applied = new Set(
+    const hasMigrationsTable = Boolean(
       this.db
-        .query<{ version: number }, []>("SELECT version FROM schema_migrations")
-        .all()
-        .map((r) => r.version),
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+        )
+        .get(),
     );
 
+    const applied = hasMigrationsTable
+      ? new Set(
+          this.db
+            .query<{ version: number }, []>("SELECT version FROM schema_migrations")
+            .all()
+            .map((r) => r.version),
+        )
+      : new Set<number>();
+
     const pending = MIGRATIONS.filter((m) => !applied.has(m.version));
+    if (hasMigrationsTable && pending.length === 0) {
+      return;
+    }
+
     if (pending.length > 0 && this.path !== ":memory:" && existsSync(this.path)) {
       try {
         copyFileSync(this.path, `${this.path}.bak`);
@@ -607,17 +616,31 @@ export class HarnessDatabase {
       }
     }
 
-    for (const migration of pending) {
-      const tx = this.db.transaction(() => {
+    const tx = this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          applied_at TEXT NOT NULL
+        );
+      `);
+      const currentApplied = new Set(
+        this.db
+          .query<{ version: number }, []>("SELECT version FROM schema_migrations")
+          .all()
+          .map((r) => r.version),
+      );
+      for (const migration of MIGRATIONS) {
+        if (currentApplied.has(migration.version)) continue;
         this.db.run(migration.sql);
         this.db.run("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)", [
           migration.version,
           migration.name,
           new Date().toISOString(),
         ]);
-      });
-      tx();
-    }
+      }
+    });
+    tx.immediate();
   }
 
   close(): void {
@@ -654,7 +677,7 @@ export class HarnessDatabase {
         "",
       ]);
     });
-    tx();
+    tx.immediate();
   }
 
   getSession(sessionId: string): SessionRecord | undefined {
@@ -814,7 +837,7 @@ export class HarnessDatabase {
       const res = this.db.run("DELETE FROM sessions WHERE id = ?", [sessionId]);
       return res.changes > 0;
     });
-    return tx();
+    return tx.immediate();
   }
 
   createRun(run: RunRecord): void {
@@ -943,41 +966,166 @@ export class HarnessDatabase {
     }));
   }
 
-  reconcileInterruptedRuns(scope: "local" | "managed" = "local"): number {
+  acquireLocalRunLease(runId: string): () => void {
+    if (this.path === ":memory:") return () => {};
+    const lockDir = join(dirname(this.path), "local-run-locks");
+    mkdirSync(lockDir, { recursive: true, mode: 0o700 });
+    const lockPath = join(lockDir, `${runId}.sqlite`);
+    const lease = new Database(lockPath, { create: true });
+    try {
+      lease.run("PRAGMA busy_timeout = 0");
+      lease.run("BEGIN IMMEDIATE");
+    } catch {
+      lease.close();
+      return () => {};
+    }
+    return () => {
+      try {
+        lease.close();
+      } finally {
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          // Ignore already-removed lock file.
+        }
+      }
+    };
+  }
+
+  private isRunOwnedByLiveProcess(runId: string, activeLocalRunIds?: ReadonlySet<string>): boolean {
+    if (activeLocalRunIds?.has(runId)) return true;
+    if (this.path === ":memory:") return false;
+    const lockPath = join(dirname(this.path), "local-run-locks", `${runId}.sqlite`);
+    if (!existsSync(lockPath)) return false;
+    let probe: Database | null = null;
+    try {
+      probe = new Database(lockPath);
+      probe.run("PRAGMA busy_timeout = 0");
+      probe.run("BEGIN IMMEDIATE");
+      probe.run("ROLLBACK");
+      return false;
+    } catch {
+      return true;
+    } finally {
+      try {
+        probe?.close();
+      } catch {
+        // Ignore close error.
+      }
+    }
+  }
+
+  reconcileInterruptedRuns(
+    scope: "local" | "managed" = "local",
+    activeLocalRunIds?: ReadonlySet<string>,
+  ): number {
     const sessionFilter = `session_id ${scope === "local" ? "NOT IN" : "IN"} (SELECT session_id FROM service_sessions)`;
-    const now = new Date().toISOString();
-    const tx = this.db.transaction(() => {
-      const res = this.db.run(
-        `UPDATE runs
-         SET status = 'FAILED',
-             outcome = 'interrupted',
-             error_code = 'INTERRUPTED',
-             error_message = 'Process exited or crashed before run completion; side effects not replayed automatically',
-             ended_at = ?
+    const candidates = this.db
+      .query<{ id: string; session_id: string }, []>(
+        `SELECT id, session_id FROM runs
          WHERE outcome IS NULL AND status NOT IN ('COMPLETED', 'CANCELLED', 'FAILED') AND ${sessionFilter}`,
-        [now],
-      );
-      this.db.run(
-        `UPDATE tool_calls
-         SET status = 'unknown', ended_at = ?
-         WHERE status = 'running' AND ${sessionFilter}`,
-        [now],
-      );
-      this.db.run(
-        `UPDATE tasks
-         SET status = 'interrupted', error_message = 'Harness exited before task completion', ended_at = ?
-         WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval') AND ${sessionFilter}`,
-        [now],
-      );
-      this.db.run(
-        `UPDATE background_processes
-         SET status = 'exited', ended_at = ?
-         WHERE status = 'running' AND ${sessionFilter}`,
-        [now],
-      );
-      return res.changes;
+      )
+      .all();
+
+    const orphanRuns =
+      scope === "local"
+        ? candidates.filter((c) => !this.isRunOwnedByLiveProcess(c.id, activeLocalRunIds))
+        : candidates;
+
+    if (scope === "local" && candidates.length === 0) {
+      // Check if orphaned non-service tasks/background_processes exist before writing.
+      const extraOrphans = this.db
+        .query<{ c: number }, []>(
+          `SELECT (
+            (SELECT count(*) FROM tool_calls WHERE status = 'running' AND ${sessionFilter}) +
+            (SELECT count(*) FROM tasks WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval') AND ${sessionFilter}) +
+            (SELECT count(*) FROM background_processes WHERE status = 'running' AND ${sessionFilter})
+          ) AS c`,
+        )
+        .get();
+      if ((extraOrphans?.c ?? 0) === 0) return 0;
+    } else if (scope === "local" && candidates.length > 0 && orphanRuns.length === 0) {
+      return 0;
+    }
+
+    const liveSessionIds = new Set(
+      candidates
+        .filter((c) => scope === "local" && this.isRunOwnedByLiveProcess(c.id, activeLocalRunIds))
+        .map((c) => c.session_id),
+    );
+    const now = new Date().toISOString();
+    const orphanIds = orphanRuns.map((r) => r.id);
+
+    const tx = this.db.transaction(() => {
+      let changes = 0;
+      if (orphanIds.length > 0) {
+        const placeholders = orphanIds.map(() => "?").join(", ");
+        const res = this.db.run(
+          `UPDATE runs
+           SET status = 'FAILED',
+               outcome = 'interrupted',
+               error_code = 'INTERRUPTED',
+               error_message = 'Process exited or crashed before run completion; side effects not replayed automatically',
+               ended_at = ?
+           WHERE outcome IS NULL AND status NOT IN ('COMPLETED', 'CANCELLED', 'FAILED') AND id IN (${placeholders})`,
+          [now, ...orphanIds],
+        );
+        changes = res.changes;
+        this.db.run(
+          `UPDATE tool_calls
+           SET status = 'unknown', ended_at = ?
+           WHERE status = 'running' AND run_id IN (${placeholders})`,
+          [now, ...orphanIds],
+        );
+      }
+
+      if (scope === "managed" || liveSessionIds.size === 0) {
+        this.db.run(
+          `UPDATE tool_calls
+           SET status = 'unknown', ended_at = ?
+           WHERE status = 'running' AND ${sessionFilter}`,
+          [now],
+        );
+        this.db.run(
+          `UPDATE tasks
+           SET status = 'interrupted', error_message = 'Harness exited before task completion', ended_at = ?
+           WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval') AND ${sessionFilter}`,
+          [now],
+        );
+        this.db.run(
+          `UPDATE background_processes
+           SET status = 'exited', ended_at = ?
+           WHERE status = 'running' AND ${sessionFilter}`,
+          [now],
+        );
+      } else {
+        const livePlaceholders = [...liveSessionIds].map(() => "?").join(", ");
+        this.db.run(
+          `UPDATE tasks
+           SET status = 'interrupted', error_message = 'Harness exited before task completion', ended_at = ?
+           WHERE status IN ('queued', 'running', 'waiting_dependency', 'waiting_approval') AND ${sessionFilter} AND session_id NOT IN (${livePlaceholders})`,
+          [now, ...liveSessionIds],
+        );
+        this.db.run(
+          `UPDATE background_processes
+           SET status = 'exited', ended_at = ?
+           WHERE status = 'running' AND ${sessionFilter} AND session_id NOT IN (${livePlaceholders})`,
+          [now, ...liveSessionIds],
+        );
+      }
+      return changes;
     });
-    return tx();
+    const reconciled = tx.immediate();
+    if (scope === "local" && this.path !== ":memory:") {
+      for (const runId of orphanIds) {
+        try {
+          unlinkSync(join(dirname(this.path), "local-run-locks", `${runId}.sqlite`));
+        } catch {
+          // Ignore absent lock file.
+        }
+      }
+    }
+    return reconciled;
   }
 
   appendMessage(sessionId: string, message: NormalizedMessage, runId?: string): PersistedMessage {
@@ -1028,7 +1176,7 @@ export class HarnessDatabase {
         createdAt: now,
       };
     });
-    return tx();
+    return tx.immediate();
   }
 
   getActiveMessages(sessionId: string): Array<{ seq: number; message: NormalizedMessage }> {
@@ -1111,7 +1259,7 @@ export class HarnessDatabase {
         [id, sessionId, fromSeq, toSeq],
       );
     });
-    tx();
+    tx.immediate();
     return { id, sessionId, fromSeq, toSeq, summaryText, createdAt: now };
   }
 
@@ -1199,7 +1347,7 @@ export class HarnessDatabase {
         ],
       );
     });
-    tx();
+    tx.immediate();
   }
 
   recordPermissionDecision(record: ApprovalRecord): void {
@@ -1417,12 +1565,11 @@ export class HarnessDatabase {
 
   upsertMemory(mem: Omit<MemoryRow, "createdAt" | "updatedAt">): MemoryRow {
     const now = new Date().toISOString();
-    const existing = this.db
-      .query<{ created_at: string }, [string]>("SELECT created_at FROM memories WHERE id = ?")
-      .get(mem.id);
-    const createdAt = existing?.created_at ?? now;
-
     const tx = this.db.transaction(() => {
+      const existing = this.db
+        .query<{ created_at: string }, [string]>("SELECT created_at FROM memories WHERE id = ?")
+        .get(mem.id);
+      const createdAt = existing?.created_at ?? now;
       this.db.run(
         `INSERT OR REPLACE INTO memories (id, scope, workspace_root, title, content, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -1433,8 +1580,9 @@ export class HarnessDatabase {
         "INSERT INTO memory_fts (memory_id, scope, workspace_root, title, content) VALUES (?, ?, ?, ?, ?)",
         [mem.id, mem.scope, mem.workspaceRoot ?? "", mem.title, mem.content],
       );
+      return createdAt;
     });
-    tx();
+    const createdAt = tx.immediate();
     return { ...mem, createdAt, updatedAt: now };
   }
 
@@ -1516,7 +1664,7 @@ export class HarnessDatabase {
       const res = this.db.run("DELETE FROM memories WHERE id = ?", [memoryId]);
       return res.changes > 0;
     });
-    return tx();
+    return tx.immediate();
   }
 
   upsertScheduledTask(task: ScheduledTaskRow): void {
@@ -1586,7 +1734,7 @@ export class HarnessDatabase {
       const res = this.db.run("DELETE FROM scheduled_tasks WHERE id = ?", [taskId]);
       return res.changes > 0;
     });
-    return tx();
+    return tx.immediate();
   }
 
   getScheduledTask(taskId: string): ScheduledTaskRow | undefined {
@@ -1647,7 +1795,7 @@ export class HarnessDatabase {
       );
       return true;
     });
-    return tx();
+    return tx.immediate();
   }
 
   releaseScheduleLease(taskId: string, ownerId: string): void {

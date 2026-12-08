@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { HarnessConfigSchema } from "../../src/config/schema.ts";
@@ -11,7 +11,7 @@ import { LocalOperatorAdapter } from "../backend/adapters/local-operator.ts";
 import { StudioDatabase } from "../backend/db.ts";
 import { StudioSecurity } from "../backend/security.ts";
 
-describe("Studio + Daemon + TUI Concurrency & Personal Execution Isolation", () => {
+describe("Studio + Daemon + TUI Unified SQLite Concurrency", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
 
   afterEach(async () => {
@@ -20,7 +20,7 @@ describe("Studio + Daemon + TUI Concurrency & Personal Execution Isolation", () 
     }
   });
 
-  test("executes real Personal system_info query via isolated personal-runtime concurrently with Daemon audit storm and TUI session", async () => {
+  test("executes real Personal system_info query against unified DB concurrently with Daemon audit storm and TUI session", async () => {
     const harnessRoot = resolve(import.meta.dir, "..", "..");
     const tmp = mkdtempSync(join(tmpdir(), "alh-studio-conc-"));
     const homeDir = join(tmp, "home");
@@ -203,7 +203,7 @@ describe("Studio + Daemon + TUI Concurrency & Personal Execution Isolation", () 
     const sec = new StudioSecurity(studioData, harnessRoot, "studio_conc_tok_123456");
     const operator = new LocalOperatorAdapter(harnessRoot, sec);
 
-    // Parallel CLI read calls (serialized internally) + concurrent real personal system_info run (isolated in personal-runtime) + TUI run
+    // Parallel CLI read calls (serialized internally) + concurrent real personal system_info run (unified ~/.alhacker DB) + TUI run
     const [doctorRes, skillsRes, agentsRes, cmdRes, personalRes, tuiRes] = await Promise.all([
       operator.doctor(),
       operator.listSkills(),
@@ -235,12 +235,11 @@ describe("Studio + Daemon + TUI Concurrency & Personal Execution Isolation", () 
     expect(personalRes.steps).toBe(2);
     expect(personalRes.usage?.totalTokens).toBe(360);
 
-    // Verify isolated Studio personal-runtime DB holds the personal session, keeping ~/.alhacker/alhacker.sqlite isolated
-    const personalDb = join(studioData, "personal-runtime", "alhacker.sqlite");
-    expect(readFileSync(join(studioData, "personal-runtime", "config.jsonc"), "utf8")).toContain(
-      "local-fixture",
-    );
-    expect(Bun.file(personalDb).size).toBeGreaterThan(0);
+    // Verify no isolated personal-runtime DB or symlinks exist, and both sessions share unified alhDir/alhacker.sqlite
+    expect(existsSync(join(studioData, "personal-runtime"))).toBe(false);
+    const unifiedSessionIds = new Set(tuiRt.db.listSessions(20).map((s) => s.id));
+    expect(unifiedSessionIds.has(tuiSession.id)).toBe(true);
+    expect(unifiedSessionIds.has(personalRes.sessionId)).toBe(true);
 
     // Verify StudioDatabase immediate transactions & WAL settings
     const sdb = new StudioDatabase(join(studioData, "studio.sqlite"));

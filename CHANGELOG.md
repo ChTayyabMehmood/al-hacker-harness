@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed multi-process SQLite concurrency (`SQLITE_BUSY_SNAPSHOT` / `"database is locked"`) in `HarnessDatabase` (`src/infrastructure/database/sqlite.ts`), `HarnessRuntime` (`src/core/runtime.ts`), `src/cli/commands/doctor.ts`, and read-only `src/cli/index.ts` subcommands: configured `PRAGMA busy_timeout = 5000` prior to read-only `journal_mode` check, eliminated redundant schema migration write locks when up-to-date, converted read-then-write transactions (`appendMessage`, `upsertMemory`, etc.) to `tx.immediate()`, added `skipReconcile: true` for read-only CLI commands, and added per-run SQLite lock leases (`local-run-locks/{runId}.sqlite`) protecting active multi-process runs during `reconcileInterruptedRuns`.
+- Isolated `tests/unit/tui.test.tsx` (`ALHACKER_HOME` / `ALHACKER_DATA_DIR`) from live host daemons and added cross-process SQLite concurrency regression coverage in `tests/integration/sqlite-concurrency.test.ts`.
 - Added a persistent daemon with registered workspaces, restart recovery, scheduling, client credentials, and local approval management.
 - Added MCP stdio and Streamable HTTP server transports with twelve tools for submitting and managing persistent work, selecting projects, inspecting approvals, and using client-scoped memory.
 - Added persistent task, project, and approval controls to the CLI and Ink & Ember TUI.

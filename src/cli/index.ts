@@ -85,7 +85,7 @@ sessionsCmd
   .option("--query <text>", "Filter sessions by title or content")
   .option("--json", "Emit JSON")
   .action((opts: { query?: string; json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const list = rt.listSessions(opts.query);
       if (opts.json) {
@@ -201,7 +201,7 @@ skillsCmd
   .description("List discovered skills")
   .option("--json", "Emit JSON")
   .action((opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const list = rt.skills.list();
       if (opts.json) {
@@ -226,7 +226,7 @@ skillsCmd
   .argument("<skillId>", "Skill identifier")
   .option("--json", "Emit JSON")
   .action((skillId: string, opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const entry = rt.skills.get(skillId);
       if (!entry) {
@@ -330,7 +330,7 @@ commandsCmd
   .description("List discovered .alhacker/commands/*.md and user commands")
   .option("--json", "Emit JSON")
   .action((opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const cmds = rt.listCustomCommands();
       if (opts.json) {
@@ -353,7 +353,7 @@ agentsCmd
   .description("List custom agent profiles from config and .alhacker/agents/*.md")
   .option("--json", "Emit JSON")
   .action((opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const agents = rt.listCustomAgents();
       if (opts.json) {
@@ -381,7 +381,7 @@ scheduleCmd
   .description("List scheduled tasks")
   .option("--json", "Emit JSON")
   .action((opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const list = rt.scheduler.listTasks();
       if (opts.json) {
@@ -469,7 +469,7 @@ scheduleCmd
   .option("--limit <n>", "Max entries", "30")
   .option("--json", "Emit JSON")
   .action((opts: { task?: string; limit: string; json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const runs = rt.scheduler.listHistory(opts.task, Number(opts.limit) || 30);
       if (opts.json) {
@@ -510,7 +510,7 @@ mcpCmd
   .description("List configured MCP servers and their states")
   .option("--json", "Emit JSON")
   .action((opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const servers = rt.mcp.listServers();
       if (opts.json) {
@@ -534,7 +534,7 @@ mcpCmd
   .description("Inspect a configured MCP server")
   .argument("<name>", "MCP server name")
   .action((name: string) => {
-    const rt = new HarnessRuntime();
+    const rt = new HarnessRuntime({ skipReconcile: true });
     try {
       const cfg = rt.mcp.getConfig(name);
       const status = rt.mcp.listServers().find((s) => s.name === name);
@@ -775,7 +775,7 @@ tasksCmd
           return;
         }
       }
-      const rt = new HarnessRuntime();
+      const rt = new HarnessRuntime({ skipReconcile: true });
       try {
         const list = rt.listDelegatedTasks(opts.session);
         if (opts.json) {

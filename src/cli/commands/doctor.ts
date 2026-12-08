@@ -28,6 +28,7 @@ export async function runDoctorCommand(options: { json?: boolean }): Promise<num
   const runtime = new HarnessRuntime({
     dbPath: dirCheck.writable ? undefined : ":memory:",
     config: loadConfig(),
+    skipReconcile: true,
   });
   try {
     const diagnostics = runtime.getDiagnostics();

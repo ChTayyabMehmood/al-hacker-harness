@@ -1,14 +1,4 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readlinkSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { StudioApprovalItem } from "../../shared/types.ts";
 import type { StudioSecurity } from "../security.ts";
@@ -59,16 +49,14 @@ export class LocalOperatorAdapter {
     args: string[],
     timeoutMs = 20_000,
     cwd?: string,
-    envOverride?: Record<string, string | undefined>,
     queueKind: "cli" | "personal" = "cli",
   ): Promise<{ code: number; stdout: string; stderr: string }> {
     return this.enqueueOn(queueKind, async () => {
-      const env = envOverride ? { ...process.env, ...envOverride } : process.env;
       const proc = Bun.spawn([...this.binCmd, ...args], {
         cwd: cwd ?? this.harnessRoot,
         stdout: "pipe",
         stderr: "pipe",
-        env,
+        env: process.env,
       });
       const timer = setTimeout(() => {
         try {
@@ -94,10 +82,9 @@ export class LocalOperatorAdapter {
     args: string[],
     timeoutMs = 20_000,
     cwd?: string,
-    envOverride?: Record<string, string | undefined>,
     queueKind: "cli" | "personal" = "cli",
   ): Promise<{ code: number; stdout: string; stderr: string }> {
-    const raw = await this.runCliRaw(args, timeoutMs, cwd, envOverride, queueKind);
+    const raw = await this.runCliRaw(args, timeoutMs, cwd, queueKind);
     return {
       code: raw.code,
       stdout: this.security.redact(raw.stdout),
@@ -127,10 +114,9 @@ export class LocalOperatorAdapter {
     args: string[],
     timeoutMs = 20_000,
     cwd?: string,
-    envOverride?: Record<string, string | undefined>,
     queueKind: "cli" | "personal" = "cli",
   ): Promise<T> {
-    const res = await this.runCli(args, timeoutMs, cwd, envOverride, queueKind);
+    const res = await this.runCli(args, timeoutMs, cwd, queueKind);
     const trimmed = res.stdout.trim();
     if (res.code !== 0 && !trimmed.startsWith("{") && !trimmed.startsWith("[")) {
       throw new Error(res.stderr.trim() || `CLI failed with exit code ${res.code}`);
@@ -175,51 +161,6 @@ export class LocalOperatorAdapter {
     for (const k of this.readCache.keys()) {
       if (k.startsWith(prefix)) this.readCache.delete(k);
     }
-  }
-
-  /**
-   * Prepare an isolated ALHACKER_DATA_DIR for Studio's local Personal read-only runs
-   * so headless `alhacker run` writes sessions/runs to Studio's own SQLite DB without
-   * contending with the user's running daemon or TUI on ~/.alhacker/alhacker.sqlite.
-   */
-  private resolvePersonalRuntimeEnv(): Record<string, string | undefined> | undefined {
-    const explicitData = process.env.ALHACKER_DATA_DIR?.trim();
-    const explicitHome = process.env.ALHACKER_HOME?.trim();
-    const sourceDir = explicitData
-      ? resolve(explicitData)
-      : explicitHome
-        ? resolve(explicitHome, ".alhacker")
-        : resolve(homedir(), ".alhacker");
-    const personalDir = resolve(this.security.dataDir, "personal-runtime");
-
-    if (explicitData || sourceDir === personalDir) {
-      return undefined;
-    }
-
-    mkdirSync(personalDir, { recursive: true, mode: 0o700 });
-    for (const name of ["credentials.json", "config.jsonc", "skills"]) {
-      const src = join(sourceDir, name);
-      const dst = join(personalDir, name);
-      if (!existsSync(src)) continue;
-      try {
-        if (existsSync(dst)) {
-          const st = lstatSync(dst);
-          if (st.isSymbolicLink() && readlinkSync(dst) === src) continue;
-          if (st.isSymbolicLink()) unlinkSync(dst);
-          else continue;
-        } else {
-          try {
-            if (lstatSync(dst).isSymbolicLink()) unlinkSync(dst);
-          } catch {
-            // Not present.
-          }
-        }
-        symlinkSync(src, dst);
-      } catch {
-        // Best-effort read-only config/credential inheritance; fall back quietly if blocked.
-      }
-    }
-    return { ALHACKER_DATA_DIR: personalDir };
   }
 
   async daemonStatus(): Promise<{ running: boolean; pid?: number; mcpPort?: number | null }> {
@@ -481,7 +422,6 @@ export class LocalOperatorAdapter {
     if (input.sessionId) {
       args.push("--session", input.sessionId);
     }
-    const envOverride = this.resolvePersonalRuntimeEnv();
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await this.runCliJson<{
         runId: string;
@@ -498,7 +438,7 @@ export class LocalOperatorAdapter {
           totalTokens: number;
         };
         errorMessage?: string;
-      }>(args, 60_000, input.cwd, envOverride, "personal");
+      }>(args, 60_000, input.cwd, "personal");
       if (
         res.outcome === "failed" &&
         res.steps === 0 &&
@@ -511,6 +451,6 @@ export class LocalOperatorAdapter {
       }
       return res;
     }
-    return this.runCliJson(args, 60_000, input.cwd, envOverride, "personal");
+    return this.runCliJson(args, 60_000, input.cwd, "personal");
   }
 }

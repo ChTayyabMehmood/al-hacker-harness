@@ -245,7 +245,7 @@ export class StudioOrchestrator {
       const now = new Date().toISOString();
       const localObjective =
         mode === "build"
-          ? `${cleanObjective}\n\nStudio local execution note: for live web research, first use web_fetch on server-rendered pages and cite the source URL; for bus/train fare pages prefer the route's fare page before trying an interactive browser. Use the Playwright browser tools only when a page requires interaction. Do not use the web_search tool.`
+          ? `${cleanObjective}\n\nStudio local execution note: for live web research, first use web_fetch on server-rendered pages and cite the source URL. For bus/train fare research, try the route page pattern https://pkbuses.com/bus-ticket-price/<origin>-to-<destination> (lowercase, dashes) with web_fetch before starting an interactive browser. Use the Playwright browser tools only when a page requires interaction. Do not use the web_search tool.`
           : cleanObjective;
       task = {
         id: localId,

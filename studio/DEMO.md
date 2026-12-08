@@ -48,12 +48,12 @@ In **Assistant**, keep engine on **Auto** or select **ALHACKER Native**.
 
 Prompt:
 
-> I want to travel from Lahore to Multan. Find the cheapest bus. Use https://pkbuses.com/bus-ticket-price/lahore-to-multan as a source and cite it.
+> I want to travel from Lahore to Multan. Find the cheapest bus.
 
 What to show:
 - Route badge says **ALHACKER**, not OpenCode.
 - The task runs on the local unified/Personal runtime with read-only web access.
-- The answer lists the cheapest fare (Waraich Express Gold Class, Rs. 930 at the time of this verification), other operators, and the source URL.
+- The answer lists the cheapest fare (Waraich Express Gold Class, Rs. 930 at the time of this verification), other operators, and the source URL (`pkbuses.com`).
 - This normally completes in roughly 10–20 seconds.
 
 Key point for the teacher: OpenCode is only for software engineering. General research now routes to the native ALHACKER runtime with web/browser tools.

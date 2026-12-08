@@ -80,6 +80,8 @@ export function startDaemon(
             }
             case "add_project":
               return success(execution.addProject(call.project));
+            case "ensure_project":
+              return success(execution.ensureProject(call.project));
             case "create_client":
               return success(execution.createClient(call.client));
             case "rotate_client":
@@ -100,6 +102,7 @@ export function startDaemon(
     const scheduler = setInterval(() => {
       try {
         execution.tickAutomations();
+        execution.refreshScheduleRuns();
         if (options.schedules) execution.queueSchedules();
       } catch (error) {
         process.stderr.write(`Schedule queue: ${publicError(error)}\n`);

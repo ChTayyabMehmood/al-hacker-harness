@@ -45,6 +45,22 @@ export class MemoryManager {
     query?: string;
     limit?: number;
   }): MemoryRow[] {
+    if (params.profile === "unified") {
+      // A unified agent may need both durable project knowledge and personal
+      // preferences. Merge both scopes deterministically, project first.
+      const limit = params.limit ?? 6;
+      const project = this.db.searchMemories({
+        query: params.query,
+        scope: "project",
+        workspaceRoot: params.workspaceRoot,
+        limit,
+      });
+      const seen = new Set(project.map((m) => m.id));
+      const user = this.db
+        .searchMemories({ query: params.query, scope: "user", limit })
+        .filter((m) => !seen.has(m.id));
+      return [...project, ...user].slice(0, limit);
+    }
     if (params.profile === "coding") {
       // Coding context receives only project-scoped memories matching this workspace (plus task memories if requested).
       return this.db.searchMemories({

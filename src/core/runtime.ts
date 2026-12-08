@@ -23,9 +23,11 @@ import {
 } from "../infrastructure/database/sqlite.ts";
 import { createLogger, type AppLogger } from "../infrastructure/logging/logger.ts";
 import { detectSandboxCapability } from "../infrastructure/platform/sandbox.ts";
+import { redactSecrets, sanitizeTerminalText } from "../shared/sanitize.ts";
 import { HarnessError } from "../shared/errors.ts";
 import { discoverCustomAgents, type ResolvedCustomAgent } from "./agent/custom-agents.ts";
 import { executeAgentRun, type RunResult } from "./agent/loop.ts";
+import { OpenCodeDelegator } from "./delegation/opencode.ts";
 import {
   type CustomCommandSpec,
   discoverCustomCommands,
@@ -55,8 +57,11 @@ import { LocalArtifactStore } from "./telemetry/artifacts.ts";
 import { BackgroundProcessManager } from "../infrastructure/process/bg-manager.ts";
 import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
 import { askUserTool } from "./tools/builtin/ask-user.ts";
+import { createAutomationTools, type AutomationGateway } from "./tools/builtin/automation-tools.ts";
+import { createDaemonTaskTools } from "./tools/builtin/daemon-task-tools.ts";
 import { createBgProcessTools } from "./tools/builtin/bg-process.ts";
 import { createDiscoverToolsTool } from "./tools/builtin/discover-tools.ts";
+import { createOpenCodeDelegateTool } from "./tools/builtin/delegate-opencode.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
 import { editTool } from "./tools/builtin/edit.ts";
 import {
@@ -98,6 +103,10 @@ import { docCreateTool, docInspectTool } from "./tools/builtin/personal-docs.ts"
 import { createMcpResourceTools } from "./tools/builtin/mcp-tools.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
+import {
+  createScheduleManageTool,
+  createScheduleTaskTool,
+} from "./tools/builtin/schedule-tools.ts";
 import { createShellTool } from "./tools/builtin/shell.ts";
 import { createSkillTool } from "./tools/builtin/skill.ts";
 import { createTaskTool } from "./tools/builtin/task.ts";
@@ -122,6 +131,7 @@ export interface HarnessRuntimeOptions {
   providers?: ModelProvider[];
   registerDefaultTools?: boolean;
   artifacts?: ArtifactStoreRef;
+  automationGateway?: AutomationGateway;
 }
 
 export interface SubmitTaskOptions {
@@ -174,6 +184,8 @@ export class HarnessRuntime {
   public readonly checkpoints: CheckpointManager;
   public readonly bgProcesses: BackgroundProcessManager;
   public readonly scheduler: TaskScheduler;
+  public readonly openCode: OpenCodeDelegator;
+  public readonly automationGateway?: AutomationGateway;
   public artifacts?: ArtifactStoreRef;
   private readonly managedExecution: boolean;
   private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
@@ -197,7 +209,16 @@ export class HarnessRuntime {
     }
 
     this.events = new RuntimeEventDispatcher();
-    this.permissions = new PermissionEngine();
+    this.permissions = new PermissionEngine(
+      this.managedExecution
+        ? undefined
+        : {
+            trustedWorkspaceWrites: this.config.permissions.trustedWorkspaceWrites,
+            trustedWorkspaceCommands: this.config.permissions.trustedWorkspaceCommands,
+            trustedMcpServers: this.config.permissions.trustedMcpServers,
+            trustedDesktopActions: this.config.permissions.trustedDesktopActions,
+          },
+    );
     this.providers = new ProviderRegistry();
     this.tools = new ToolRegistry();
     this.tools.configureProgressiveDiscovery(this.config.progressiveTools);
@@ -234,6 +255,8 @@ export class HarnessRuntime {
     this.mcp = new McpManager(this.config.mcpServers);
     this.lsp = new LspManager({ enabled: this.config.lsp?.enabled ?? true });
     this.scheduler = new TaskScheduler(this.db);
+    this.openCode = new OpenCodeDelegator(this.config.delegation.opencodeBin);
+    this.automationGateway = options.automationGateway;
 
     if (options.providers && options.providers.length > 0) {
       for (const p of options.providers) {
@@ -290,6 +313,44 @@ export class HarnessRuntime {
       this.tools.register(docCreateTool);
       this.tools.register(createMemorySearchTool(this.memory));
       this.tools.register(createMemorySaveTool(this.memory));
+      const ensureWorkspaceProject = options.automationGateway?.ensureWorkspaceProject;
+      this.tools.register(
+        createScheduleTaskTool(this.scheduler, {
+          ensureDaemonProject: ensureWorkspaceProject
+            ? () => ensureWorkspaceProject("unified", "build")
+            : undefined,
+        }),
+      );
+      this.tools.register(createScheduleManageTool(this.scheduler));
+      if (this.config.delegation.enabled && this.config.delegation.preference !== "native") {
+        this.tools.register(
+          createOpenCodeDelegateTool(this.openCode, {
+            onProgress: (event, ctx) => {
+              const secrets = this.credentials.getKnownSecrets();
+              this.events.emit(
+                "delegation.progress",
+                ctx.sessionId,
+                {
+                  taskId: event.taskId,
+                  engine: "opencode",
+                  status: event.status,
+                  detail: redactSecrets(sanitizeTerminalText(event.detail), secrets),
+                  tool: event.tool,
+                },
+                ctx.runId,
+              );
+            },
+          }),
+        );
+      }
+      if (options.automationGateway) {
+        for (const automationTool of createAutomationTools(options.automationGateway)) {
+          this.tools.register(automationTool);
+        }
+        for (const taskTool of createDaemonTaskTools(options.automationGateway)) {
+          this.tools.register(taskTool);
+        }
+      }
       for (const mcpTool of createMcpResourceTools(this.mcp)) {
         this.tools.register(mcpTool);
       }
@@ -517,6 +578,12 @@ export class HarnessRuntime {
             sysMetrics.agentsMdTokens = built.agentsMdTokens;
             sysMetrics.skillsTokens = built.skillsTokens;
             sysMetrics.memoryTokens = built.memoryTokens;
+            if (this.config.delegation.preference === "opencode") {
+              return `${built.text}\n\nDelegation preference (operator): use the OpenCode specialist for appropriate software implementation work, then verify its actual output.`;
+            }
+            if (this.config.delegation.preference === "native") {
+              return `${built.text}\n\nDelegation preference (operator): native execution only; do not delegate to OpenCode.`;
+            }
             return built.text;
           }),
         systemContextMetrics: sysMetrics,

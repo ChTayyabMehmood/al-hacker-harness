@@ -18,9 +18,9 @@ describe("P0 Problem A: Default mode, tilde expansion, external mkdir approval, 
     }
   });
 
-  test("default coding mode is build cleanly", () => {
+  test("default profile is unified and mode is build cleanly", () => {
     const cfg = HarnessConfigSchema.parse({});
-    expect(cfg.defaults.profile).toBe("coding");
+    expect(cfg.defaults.profile).toBe("unified");
     expect(cfg.defaults.mode).toBe("build");
   });
 

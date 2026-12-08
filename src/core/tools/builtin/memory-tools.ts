@@ -40,6 +40,10 @@ export function createMemorySearchTool(
 const MemorySaveSchema = z.object({
   title: z.string().min(1).max(120),
   content: z.string().min(1).max(2000),
+  scope: z
+    .enum(["project", "user"])
+    .optional()
+    .describe("project = this workspace; user = personal preference across workspaces"),
 });
 
 export function createMemorySaveTool(
@@ -48,7 +52,8 @@ export function createMemorySaveTool(
   return {
     name: "memory_save",
     verb: "Remember",
-    description: "Save a durable project (Coding) or user preference (Personal) memory.",
+    description:
+      "Save a durable memory. Defaults to workspace/project scope for coding and unified work, user scope for personal.",
     category: "write",
     risk: "low",
     readOnly: false,
@@ -56,7 +61,8 @@ export function createMemorySaveTool(
     inputSchema: MemorySaveSchema,
     describeTarget: (i) => i.title,
     async execute(input, ctx) {
-      const scope = ctx.profile === "coding" ? "project" : "user";
+      const scope =
+        input.scope ?? (ctx.profile === "coding" || ctx.profile === "unified" ? "project" : "user");
       const row = memory.save({
         scope,
         workspaceRoot: scope === "project" ? ctx.workspaceRoot : undefined,
@@ -66,7 +72,7 @@ export function createMemorySaveTool(
       });
       return {
         summary: `saved ${row.scope} memory ${row.id}`,
-        outputText: `Saved memory ${row.id}: ${row.title}`,
+        outputText: `Saved memory ${row.id} (${row.scope}): ${row.title}`,
       };
     },
   };

@@ -269,7 +269,7 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
           id: z.string().min(1).max(96),
           name: z.string().max(160).optional(),
           path: z.string().optional(),
-          profile: z.enum(["coding", "personal"]).default("coding"),
+          profile: z.enum(["unified", "coding", "personal"]).default("coding"),
           mode: z.enum(["plan", "build"]).default("plan"),
         })
         .parse(await c.req.json());
@@ -505,7 +505,7 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
         available: daemon.running || mcpStatus.connected,
         daemonRunning: daemon.running,
         mcpConnected: mcpStatus.connected,
-        profiles: ["coding", "personal"],
+        profiles: ["unified", "coding", "personal"],
         provider: doctor?.defaultProvider ?? "unknown",
         model: doctor?.defaultModel ?? "unknown",
         schemaVersion: doctor?.schemaVersion ?? null,

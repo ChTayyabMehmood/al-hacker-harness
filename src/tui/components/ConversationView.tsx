@@ -99,6 +99,28 @@ function ToolRow({
           )}
         </box>
       )}
+      {tool.outputPreview &&
+        (expanded || tool.toolName === "shell" || tool.toolName.startsWith("mcp_")) &&
+        (() => {
+          const lines = tool.outputPreview
+            .split("\n")
+            .filter((line) => line.trim().length > 0)
+            .slice(expanded ? -14 : -5);
+          const seen = new Map<string, number>();
+          return (
+            <box style={{ flexDirection: "column", marginLeft: 2 }}>
+              {lines.map((line) => {
+                const occurrence = (seen.get(line) ?? 0) + 1;
+                seen.set(line, occurrence);
+                return (
+                  <text key={`${line}|${occurrence}`} style={{ fg: theme.text.code }}>
+                    {`│ ${line.slice(0, 180)}`}
+                  </text>
+                );
+              })}
+            </box>
+          );
+        })()}
     </box>
   );
 }
@@ -225,6 +247,19 @@ function AssistantTurnBlock({
               theme={theme}
               glyphs={glyphs}
             />
+          ))}
+        </box>
+      )}
+
+      {turn.delegation && (
+        <box style={{ flexDirection: "column", marginTop: 1 }}>
+          <text style={{ fg: theme.brand.accent }}>
+            {`${glyphs.assistant} Specialist · OpenCode · ${turn.delegation.status}`}
+          </text>
+          {turn.delegation.lines.slice(-10).map((line) => (
+            <text key={line} style={{ fg: theme.text.secondary }}>
+              {`  [OpenCode] ${line.slice(0, 180)}`}
+            </text>
           ))}
         </box>
       )}

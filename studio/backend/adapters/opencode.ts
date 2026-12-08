@@ -1,20 +1,25 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  type OpenCodeAvailability,
+  OpenCodeDelegator,
+} from "../../../src/core/delegation/opencode.ts";
+import { sanitizeTerminalText } from "../../../src/shared/sanitize.ts";
 import type { StudioTaskRecord } from "../../shared/types.ts";
 import type { StudioDatabase } from "../db.ts";
 import type { StudioSecurity } from "../security.ts";
 
-export interface OpenCodeAvailability {
-  available: boolean;
-  binPath?: string;
-  version?: string;
-  error?: string;
-}
+export type { OpenCodeAvailability };
 
+/**
+ * Studio persistence wrapper around the shared harness OpenCode adapter.
+ * Process spawning, JSON streaming, permission environment and cancellation
+ * live in `src/core/delegation/opencode.ts`, so the native harness and Studio
+ * cannot drift apart.
+ */
 export class OpenCodeAdapter {
-  private readonly binPath: string | undefined;
-  private readonly activeProcesses = new Map<string, ReturnType<typeof Bun.spawn>>();
+  private readonly delegator: OpenCodeDelegator;
+  private readonly controllers = new Map<string, AbortController>();
   private readonly consumers = new Set<Promise<void>>();
   private closed = false;
 
@@ -24,84 +29,11 @@ export class OpenCodeAdapter {
     private readonly emitEvent: (event: string, data: unknown) => void,
     explicitBin?: string,
   ) {
-    this.binPath = this.resolveBinary(explicitBin);
-  }
-
-  private resolveBinary(explicit?: string): string | undefined {
-    const candidates = [
-      explicit?.trim(),
-      process.env.ALHACKER_OPENCODE_BIN?.trim(),
-      Bun.which("opencode") ?? undefined,
-      join(homedir(), ".opencode", "bin", "opencode"),
-    ].filter((c): c is string => Boolean(c));
-
-    for (const c of candidates) {
-      if (existsSync(c)) return c;
-    }
-    return undefined;
+    this.delegator = new OpenCodeDelegator(explicitBin);
   }
 
   async getAvailability(): Promise<OpenCodeAvailability> {
-    if (!this.binPath) {
-      return {
-        available: false,
-        error: "OpenCode CLI not found on PATH or ~/.opencode/bin/opencode",
-      };
-    }
-    try {
-      const proc = Bun.spawn([this.binPath, "--version"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-      if (code !== 0) {
-        return {
-          available: false,
-          binPath: this.binPath,
-          error: `opencode --version exited with code ${code}`,
-        };
-      }
-      return {
-        available: true,
-        binPath: this.binPath,
-        version: out.trim(),
-      };
-    } catch (err) {
-      return {
-        available: false,
-        binPath: this.binPath,
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }
-
-  private buildRestrictedEnv(workspaceRoot: string, allowWrites: boolean): Record<string, string> {
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) {
-      if (v === undefined) continue;
-      const upper = k.toUpperCase();
-      if (
-        upper.startsWith("ALHACKER_") ||
-        upper.startsWith("STUDIO_") ||
-        upper === "AWS_ACCESS_KEY_ID" ||
-        upper === "AWS_SECRET_ACCESS_KEY"
-      ) {
-        continue;
-      }
-      env[k] = v;
-    }
-    env.PWD = workspaceRoot;
-    // Enforce strict workspace directory boundaries on OpenCode itself.
-    env.OPENCODE_PERMISSION = allowWrites
-      ? JSON.stringify({ external_directory: "deny", doom_loop: "deny" })
-      : JSON.stringify({
-          edit: "deny",
-          write: "deny",
-          bash: "deny",
-          external_directory: "deny",
-          doom_loop: "deny",
-        });
-    return env;
+    return this.delegator.getAvailability();
   }
 
   async startDelegatedJob(input: {
@@ -112,7 +44,7 @@ export class OpenCodeAdapter {
     allowedDemoRoots: readonly string[];
     continueSessionId?: string;
   }): Promise<StudioTaskRecord> {
-    if (!this.binPath) {
+    if (!this.delegator.binaryPath) {
       throw new Error("OpenCode specialist binary is not installed or unavailable.");
     }
     const canonicalWs = this.security.validateDelegatedWorkspace(
@@ -120,7 +52,8 @@ export class OpenCodeAdapter {
       input.allowedDemoRoots,
     );
     mkdirSync(canonicalWs, { recursive: true });
-    // Ensure git repository exists so OpenCode scopes strictly to this workspace instead of any parent tree.
+    // Ensure a git repository exists so OpenCode scopes strictly to this
+    // workspace instead of an enclosing parent tree.
     if (!existsSync(join(canonicalWs, ".git"))) {
       const gitInit = Bun.spawn(["git", "init", "-q"], { cwd: canonicalWs });
       await gitInit.exited;
@@ -137,231 +70,189 @@ export class OpenCodeAdapter {
       `Prepared isolated workspace ${canonicalWs} (${input.allowWrites ? "workspace write enabled" : "read-only"})`,
     );
 
-    const args = [
-      this.binPath,
-      "run",
-      "--standalone",
-      "--format",
-      "json",
-      ...(input.allowWrites ? ["--auto"] : []),
-      ...(input.continueSessionId ? ["--session", input.continueSessionId] : []),
-      input.objective,
-    ];
-
-    const proc = Bun.spawn(args, {
-      cwd: realpathSync(canonicalWs),
-      env: this.buildRestrictedEnv(canonicalWs, input.allowWrites),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-
-    this.activeProcesses.set(job.id, proc);
-    this.db.updateDelegatedJob(job.id, { status: "running", pid: proc.pid });
-    this.db.appendDelegatedEvent(job.id, "started", `OpenCode started (pid=${proc.pid})`);
-    this.emitEvent("task.updated", { taskId: job.id, engine: "opencode", status: "running" });
-
-    const consumer = this.consumeProcessOutput(job.id, proc, canonicalWs).finally(() => {
-      this.consumers.delete(consumer);
-    });
+    const controller = new AbortController();
+    this.controllers.set(job.id, controller);
+    const toolsCalled: string[] = [];
+    const consumer = this.runJob(
+      job.id,
+      input,
+      canonicalWs,
+      controller.signal,
+      toolsCalled,
+    )
+      .catch((error) => {
+        if (this.closed) return;
+        const message = this.security.redact(
+          sanitizeTerminalText(error instanceof Error ? error.message : String(error)),
+        );
+        this.db.updateDelegatedJob(job.id, {
+          status: "failed",
+          errorMessage: message,
+          endedAt: new Date().toISOString(),
+        });
+        this.db.appendDelegatedEvent(job.id, "failed", message);
+        this.db.updateMessageByTaskId(job.id, { status: "failed", text: message });
+        this.emitEvent("task.updated", {
+          taskId: job.id,
+          engine: "opencode",
+          status: "failed",
+          detail: message,
+        });
+      })
+      .finally(() => {
+        this.controllers.delete(job.id);
+        this.consumers.delete(consumer);
+      });
     this.consumers.add(consumer);
-
     return this.db.getDelegatedJob(job.id)!;
   }
 
-  async close(): Promise<void> {
-    this.closed = true;
-    for (const proc of this.activeProcesses.values()) {
-      try {
-        proc.kill("SIGTERM");
-      } catch {
-        // Ignore already-stopped process.
-      }
-    }
-    await Promise.allSettled([...this.consumers]);
-    this.activeProcesses.clear();
-  }
-
-  private async consumeProcessOutput(
+  private async runJob(
     jobId: string,
-    proc: ReturnType<typeof Bun.spawn>,
-    workspacePath: string,
+    input: {
+      objective: string;
+      allowWrites: boolean;
+      continueSessionId?: string;
+    },
+    workspaceRoot: string,
+    signal: AbortSignal,
+    toolsCalled: string[],
   ): Promise<void> {
-    let textBuffer = "";
-    const toolsCalled: string[] = [];
-    const changedFiles = new Set<string>();
-    const tokenTotal = {
-      input: 0,
-      output: 0,
-      reasoning: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      costUsd: 0,
-    };
-    let ocSessionId: string | undefined;
-    let errorMsg = "";
-
-    const handleLine = (line: string) => {
-      const trimmed = line.trim();
-      if (this.closed || !trimmed.startsWith("{")) return;
-      try {
-        const ev = JSON.parse(trimmed) as {
-          type?: string;
-          sessionID?: string;
-          part?: Record<string, unknown>;
-          error?: { message?: string };
-        };
-        if (ev.sessionID && !ocSessionId) {
-          ocSessionId = ev.sessionID;
-          this.db.updateDelegatedJob(jobId, { opencodeSessionId: ocSessionId });
-        }
-        const part = ev.part ?? {};
-        if (ev.type === "text" && typeof part.text === "string") {
-          textBuffer += part.text;
-        } else if (ev.type === "tool_use" && typeof part.tool === "string") {
-          toolsCalled.push(part.tool);
-          const state = (part.state ?? {}) as { input?: Record<string, unknown>; status?: string };
-          const rawPath = state.input?.path ?? state.input?.filePath;
-          if ((part.tool === "write" || part.tool === "edit") && typeof rawPath === "string") {
-            changedFiles.add(rawPath);
-          }
-          const detail = this.security.redact(
-            `${part.tool} ${state.input ? JSON.stringify(state.input).slice(0, 140) : ""}`.trim(),
-          );
+    const result = await this.delegator.delegate({
+      objective: input.objective,
+      workspaceRoot: realpathSync(workspaceRoot),
+      allowWrites: input.allowWrites,
+      timeoutMs: 10 * 60_000,
+      continueSessionId: input.continueSessionId,
+      signal,
+      onStart: (pid) => {
+        this.db.updateDelegatedJob(jobId, { status: "running", pid });
+        this.db.appendDelegatedEvent(jobId, "started", `OpenCode started (pid=${pid})`);
+        this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "running" });
+      },
+      onProgress: (event) => {
+        if (event.kind === "tool") {
+          if (event.tool) toolsCalled.push(event.tool);
+          const detail = this.security.redact(sanitizeTerminalText(event.detail));
           this.db.appendDelegatedEvent(jobId, "tool", detail);
-          this.db.updateDelegatedJob(jobId, {
-            tools: toolsCalled,
-            changedFiles: [...changedFiles],
-          });
+          this.db.updateDelegatedJob(jobId, { tools: toolsCalled });
           this.emitEvent("task.updated", {
             taskId: jobId,
             engine: "opencode",
             status: "running",
             detail,
           });
-        } else if (ev.type === "step_finish") {
-          const tok = (part.tokens ?? {}) as {
-            input?: number;
-            output?: number;
-            reasoning?: number;
-            cache?: { read?: number; write?: number };
-          };
-          tokenTotal.input += Number(tok.input ?? 0);
-          tokenTotal.output += Number(tok.output ?? 0);
-          tokenTotal.reasoning += Number(tok.reasoning ?? 0);
-          tokenTotal.cacheRead += Number(tok.cache?.read ?? 0);
-          tokenTotal.cacheWrite += Number(tok.cache?.write ?? 0);
-          tokenTotal.costUsd += Number(part.cost ?? 0);
-          this.db.updateDelegatedJob(jobId, { tokens: tokenTotal });
-        } else if (ev.type === "error") {
-          errorMsg = this.security.redact(
-            String(ev.error?.message ?? JSON.stringify(ev.error ?? "OpenCode error")),
-          );
+        } else if (event.kind === "step") {
+          this.emitEvent("task.updated", {
+            taskId: jobId,
+            engine: "opencode",
+            status: "running",
+            detail: event.detail,
+          });
         }
-      } catch {
-        // Ignore unparseable line.
-      }
-    };
+      },
+    });
 
-    try {
-      const stdoutPromise = (async () => {
-        if (!proc.stdout || typeof proc.stdout === "number") return;
-        const reader = proc.stdout.getReader();
-        const decoder = new TextDecoder();
-        let rem = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          rem += decoder.decode(value, { stream: true });
-          const lines = rem.split("\n");
-          rem = lines.pop() ?? "";
-          for (const line of lines) handleLine(line);
-        }
-        if (rem.trim()) handleLine(rem);
-      })();
-
-      const stderrPromise =
-        proc.stderr && typeof proc.stderr !== "number"
-          ? new Response(proc.stderr).text()
-          : Promise.resolve("");
-
-      const [, stderrText, exitCode] = await Promise.all([
-        stdoutPromise,
-        stderrPromise,
-        proc.exited,
-      ]);
-      if (this.closed) return;
-      const current = this.db.getDelegatedJob(jobId);
-      const wasCancelled = current?.status === "cancelled";
-      const endedAt = new Date().toISOString();
-
-      if (wasCancelled) {
-        this.db.updateDelegatedJob(jobId, { endedAt });
-        return;
-      }
-
-      const finalText = this.security.redact(textBuffer.trim());
-      if (exitCode === 0) {
-        this.db.updateDelegatedJob(jobId, {
-          status: "completed",
-          resultText: finalText || "(OpenCode finished with no text summary)",
-          tools: toolsCalled,
-          changedFiles: [...changedFiles],
-          tokens: tokenTotal,
-          endedAt,
-        });
-        this.db.appendDelegatedEvent(
-          jobId,
-          "completed",
-          `Completed in ${workspacePath} (${toolsCalled.length} tool call(s))`,
-        );
-        this.db.updateMessageByTaskId(jobId, {
-          status: "completed",
-          text: finalText || "Completed delegated task.",
-          metadata: {
-            changedFiles: [...changedFiles],
-            toolsCalled,
-            tokens: tokenTotal,
-          },
-        });
-        this.db.addLocalNotification({
-          outcome: "completed",
-          message: `OpenCode job ${jobId} completed.`,
-          project: workspacePath,
-        });
-        this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "completed" });
-      } else {
-        const finalErr =
-          errorMsg || this.security.redact(stderrText.trim()) || `OpenCode exited ${exitCode}`;
-        this.db.updateDelegatedJob(jobId, {
-          status: "failed",
-          resultText: finalText || undefined,
-          errorMessage: finalErr,
-          tokens: tokenTotal,
-          tools: toolsCalled,
-          endedAt,
-        });
-        this.db.appendDelegatedEvent(jobId, "failed", finalErr);
-        this.db.updateMessageByTaskId(jobId, {
-          status: "failed",
-          text: finalErr,
-          metadata: { error: finalErr, toolsCalled, tokens: tokenTotal },
-        });
-        this.db.addLocalNotification({
-          outcome: "failed",
-          message: `OpenCode job ${jobId} failed: ${finalErr}`,
-          project: workspacePath,
-        });
-        this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "failed" });
-      }
-    } finally {
-      this.activeProcesses.delete(jobId);
+    if (this.closed) return;
+    const endedAt = new Date().toISOString();
+    const current = this.db.getDelegatedJob(jobId);
+    if (current?.status === "cancelled") {
+      this.db.updateDelegatedJob(jobId, { endedAt });
+      return;
     }
+
+    const finalText = this.security.redact(sanitizeTerminalText(result.outputText.trim()));
+    const tokenTotal = {
+      input: result.usage.inputTokens,
+      output: result.usage.outputTokens,
+      reasoning: result.usage.reasoningTokens,
+      cacheRead: result.usage.cacheReadTokens,
+      cacheWrite: result.usage.cacheWriteTokens,
+      costUsd: result.usage.costUsd,
+    };
+    const changedFiles = result.changedFiles;
+    const opencodeSessionId = result.sessionId;
+
+    if (result.status === "completed") {
+      this.db.updateDelegatedJob(jobId, {
+        status: "completed",
+        resultText: finalText || "(OpenCode finished with no text summary)",
+        tools: toolsCalled,
+        changedFiles,
+        tokens: tokenTotal,
+        opencodeSessionId,
+        endedAt,
+      });
+      this.db.appendDelegatedEvent(
+        jobId,
+        "completed",
+        `Completed in ${workspaceRoot} (${toolsCalled.length} tool call(s))`,
+      );
+      this.db.updateMessageByTaskId(jobId, {
+        status: "completed",
+        text: finalText || "Completed delegated task.",
+        metadata: {
+          changedFiles,
+          toolsCalled,
+          tokens: tokenTotal,
+        },
+      });
+      this.db.addLocalNotification({
+        outcome: "completed",
+        message: `OpenCode job ${jobId} completed.`,
+        project: workspaceRoot,
+      });
+      this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "completed" });
+      return;
+    }
+
+    const status = result.status === "cancelled" ? "cancelled" : "failed";
+    const finalErr = this.security.redact(
+      sanitizeTerminalText(
+        result.errorMessage ?? `OpenCode ${result.status} (exit ${result.exitCode})`,
+      ),
+    );
+    this.db.updateDelegatedJob(jobId, {
+      status,
+      resultText: finalText || undefined,
+      errorMessage: finalErr,
+      tokens: tokenTotal,
+      tools: toolsCalled,
+      changedFiles,
+      opencodeSessionId,
+      endedAt,
+    });
+    this.db.appendDelegatedEvent(jobId, status, finalErr);
+    this.db.updateMessageByTaskId(jobId, {
+      status,
+      text: status === "cancelled" ? "Delegated OpenCode execution cancelled by user." : finalErr,
+      metadata: { error: finalErr, toolsCalled, tokens: tokenTotal },
+    });
+    if (status === "failed") {
+      this.db.addLocalNotification({
+        outcome: "failed",
+        message: `OpenCode job ${jobId} failed: ${finalErr}`,
+        project: workspaceRoot,
+      });
+    }
+    this.emitEvent("task.updated", {
+      taskId: jobId,
+      engine: "opencode",
+      status,
+      detail: finalErr,
+    });
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    for (const controller of this.controllers.values()) controller.abort();
+    await Promise.allSettled([...this.consumers]);
+    this.controllers.clear();
   }
 
   async cancelJob(jobId: string): Promise<boolean> {
     const existing = this.db.getDelegatedJob(jobId);
     if (!existing) return false;
-    const proc = this.activeProcesses.get(jobId);
     this.db.updateDelegatedJob(jobId, {
       status: "cancelled",
       errorMessage: "Cancelled by user in ALHACKER Studio.",
@@ -372,20 +263,7 @@ export class OpenCodeAdapter {
       status: "cancelled",
       text: existing.result?.summary || "Delegated OpenCode execution cancelled by user.",
     });
-    if (proc) {
-      try {
-        proc.kill("SIGTERM");
-        setTimeout(() => {
-          try {
-            proc.kill("SIGKILL");
-          } catch {
-            // Already stopped.
-          }
-        }, 1500);
-      } catch {
-        // Ignore if exited.
-      }
-    }
+    this.controllers.get(jobId)?.abort();
     this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "cancelled" });
     return true;
   }

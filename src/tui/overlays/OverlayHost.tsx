@@ -494,16 +494,21 @@ export function OverlayHost({
       {overlay.kind === "agents" && (
         <box style={{ flexDirection: "column" }}>
           <text style={{ fg: theme.text.secondary }}>switch agent</text>
-          {(["coding", "personal"] as AgentProfileId[]).map((id, idx) => {
+          {(["unified", "coding", "personal"] as AgentProfileId[]).map((id, idx) => {
             const focused = idx === overlay.selectedIdx;
             const desc =
-              id === "coding" ? "software development" : "files, information, automation";
+              id === "unified"
+                ? "coding, computer, apps, browser, memory, automation"
+                : id === "coding"
+                  ? "software development"
+                  : "files, information, automation";
+            const label = id === "unified" ? "ALHACKER" : id;
             return (
               <text key={id}>
                 <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
                   {focused ? `${glyphs.prompt} ` : "  "}
                 </span>
-                <span style={{ fg: theme.text.primary }}>{id.padEnd(10)}</span>
+                <span style={{ fg: theme.text.primary }}>{label.padEnd(10)}</span>
                 <span style={{ fg: theme.text.secondary }}>{desc}</span>
               </text>
             );
@@ -892,9 +897,9 @@ export function OverlayHost({
             Ctrl+T thinking · Ctrl+E tool detail · Ctrl+D diff · Ctrl+R sessions
           </text>
           <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            Commands: /connect /providers /disconnect /models /agents /coding /personal /plan /build
-            /new /sessions /undo /fork /tasks /skills /commands /tools /mcp /context /compact
-            /memory /permissions /stats /doctor /help /exit
+            Commands: /connect /providers /disconnect /models /agents /unified /coding /personal
+            /plan /build /new /sessions /undo /fork /tasks /skills /commands /tools /mcp /context
+            /compact /memory /permissions /stats /doctor /help /exit
           </text>
         </box>
       )}

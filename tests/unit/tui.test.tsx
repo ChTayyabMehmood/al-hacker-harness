@@ -212,7 +212,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     const stdFrame = stdSetup.captureCharFrame();
     expect(stdFrame).toContain("ALHACKER");
     expect(stdFrame).toContain("main");
-    expect(stdFrame).toContain("coding");
+    expect(stdFrame).toContain("unified");
 
     // 36x16 narrow + ASCII + NO_COLOR fallback
     const narrowSetup = await testRender(
@@ -390,7 +390,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     });
     const slashFrame = setup.captureCharFrame();
     expect(slashFrame).toContain("❯ /connect");
-    expect(slashFrame).toContain("1–8 of 30");
+    expect(slashFrame).toContain("1–8 of 31");
 
     // 2. Single Down arrow immediately highlights /providers.
     await act(async () => {

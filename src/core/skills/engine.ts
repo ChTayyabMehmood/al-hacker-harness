@@ -128,7 +128,9 @@ export class SkillEngine {
             ? profilesRaw
                 .split(",")
                 .map((p) => p.trim())
-                .filter((p): p is AgentProfileId => p === "coding" || p === "personal")
+                .filter(
+                  (p): p is AgentProfileId => p === "unified" || p === "coding" || p === "personal",
+                )
             : undefined;
 
           const references = listSubdirFiles(skillDir, "references");
@@ -167,7 +169,9 @@ export class SkillEngine {
   list(sessionId?: string, profile?: AgentProfileId): SkillEntry[] {
     const active = sessionId ? this.activeBySession.get(sessionId) : undefined;
     return [...this.skills.values()]
-      .filter((s) => !profile || !s.profiles || s.profiles.includes(profile))
+      .filter(
+        (s) => !profile || profile === "unified" || !s.profiles || s.profiles.includes(profile),
+      )
       .map((s) => ({
         ...s,
         status:

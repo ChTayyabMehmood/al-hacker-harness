@@ -2,6 +2,34 @@
 
 Updated 2026-12-08.
 
+## Unified ALHACKER agent, execution-first prompt, native OpenCode delegation & automation tools — verified on Linux x64
+
+- **Unified profile.** `AgentProfileIdSchema` now includes `unified`; new sessions default to `unified/build` (`src/config/schema.ts`). `ToolRegistry.list("unified")` exposes every registered tool category and `ToolExecutor` accepts specialized `coding`/`personal` tools for it. Unified Plan mode remains read-only. `DEFAULT_UNIFIED_CORE_TOOLS` holds 18 compact core tools; Git/LSP/background/documents/schedules/automation/MCP/browser/skills/subagents/delegation stay progressive via `discover_tools`. Memory retrieval merges project + user scope; `AGENTS.md` and skills are included. Existing sessions keep their stored profile; `/unified`, `/agents`, `sessions set-profile`, and `config set-default-profile` provide migration. TUI labels/help/Shift+Tab and the Welcome/Status lines now reflect unified.
+- **Production prompt.** `src/core/agent/system-prompt.ts` implements the execution-first contract (objective understanding, discovery before refusal, autonomous execution/verification, computer/browser interaction, software engineering, OpenCode policy, memory/tasks/automation, error diagnosis, untrusted tool output, efficiency/communication, Plan/Build). It is assembled by `ContextAssembler` and sent by `executeAgentRun`.
+- **OpenCode delegation.** `src/core/delegation/opencode.ts` is the single structured CLI adapter (availability, JSON events, workspace-scoped `OPENCODE_PERMISSION`, secret-stripped env, timeout, SIGTERM/SIGKILL cancellation, usage). Added native `delegate_opencode` (with `delegation.progress` events) and `alhacker opencode` override; Studio's `OpenCodeAdapter` now wraps the same adapter while retaining its DB/notification layer.
+- **Automation/schedules.** Added `schedule_task`/`schedule_manage` over the existing `scheduled_tasks` store and `automation_create`/`automation_manage` over the existing daemon control socket. The local gateway auto-registers the active workspace with a profile/mode matching project for daemon execution. No second queue/scheduler/database.
+- **Background tasks.** Added `background_task_submit/status/result/cancel/list/continue` over the existing daemon `external_tasks` queue. Workspace-lock conflicts now defer the task and retry for up to five minutes instead of marking it failed; `ExternalTaskStore.defer` + `claimNext(exclude)` support the retry without replaying uncertain effects. `ExecutionService.refreshScheduleRuns()` now reflects completed queued schedule runs back into `schedule_runs` and `scheduled_tasks.last_outcome`.
+- **Execution visibility.** Tool events carry a bounded redacted `outputPreview`; TUI shows shell/MCP output inline and full detail with `Ctrl+E`; new `delegation.progress` events show actual OpenCode activity without changing Ink & Ember.
+- **Local trust policy.** `permissions.*` switches (default off) via `alhacker config trust-local`: trusted workspace writes, ordinary workspace commands, trusted local MCP servers, and trusted desktop actions. Plan mode, deletes, sensitive paths, traversal/symlink escapes, external targets, privilege escalation, package installs, Git push, managed/remote execution remain gated.
+- **Verification.** `bun run format:check`, `bun run lint`, `bun run typecheck`, `bun run build`, `bun run doctor`, `bun run test:e2e` (`13 pass`), `bun test` (`135 pass, 1 opt-in skip, 0 fail`, 39 files), new `tests/unit/unified-agent.test.ts` (`12 pass`), Studio typecheck + `bun test tests` (`11 pass`).
+- **Live unified-session evidence (`deepseek-flash`, Linux x64):**
+  - Playwright browser: `discover_tools("browser")` unlocked 25 tools; YouTube navigation/click; verified playback `{paused:false,currentTime:14.80,advanced:4.01}`.
+  - VS Code: `launch_app code`, real PID `481272` alive with Wayland descriptor.
+  - System/files: observed OS/CPU/RAM/disk/network; created and read `ALHACKER-Demo/notes.md`.
+  - Real Ink & Ember TUI (PTY): a single unified session submitted a system_info request, rendered execution, and completed with `✓ done · 00:03`; final output contained actual Ubuntu/AMD Ryzen 5 7430U/7329 MB RAM/network values.
+  - Native programming: Python calculator + 13 passing unittest cases. Debugging: observed failing test → `edit` → passing.
+  - Document: `doc_create` produced/verified a 2,957-byte Markdown file.
+  - Memory: saved `mem_26eca6af-e1e`; retrieved the exact fact in a later session.
+  - Schedule: registered `sch_2a888480-378`; `schedule run-now` completed; history recorded; temporary task deleted. A daemon-fired `every:1m` schedule also queued and completed, with reconciled history/lastOutcome.
+  - Background tasks: agent submitted real daemon task `task_0da738ee-...` (completed, 6 model steps/9 tools) and the queue bridge returned real task IDs. Workspace-lock conflicts defer/retry (integration test).
+  - Automation: application-event automation executed by the daemon (`automation_runs` completed, notification recorded); unified agent created an automation under the active workspace project; temporary record cancelled.
+  - OpenCode: real delegation (21 tool calls, 9 files); independent native `bun test` 20 pass; actual progress events visible.
+  - Mixed objective: created/tested Python app, opened it in VS Code, saved location to memory in one unified session.
+  - Cancellation: `sleep 60` run cancelled with no remaining marker process. Recovery: missing file diagnosed, created, read back.
+- **Configuration applied on the verification host:** `defaults.profile=unified` and `permissions.*=true` in `~/.alhacker/config.jsonc`; no existing session/history or database was deleted.
+
+See [Unified ALHACKER Agent](UNIFIED_AGENT.md) for the full contract, tool matrix, limitations and demonstration script.
+
 ## Multi-process SQLite concurrency hardening — verified on Linux x64
 
 - Fixed `SQLITE_BUSY` / `SQLITE_BUSY_SNAPSHOT` ("database is locked") during simultaneous TUI, daemon (`service_audit` / scheduler / automations), Studio, and CLI execution against `~/.alhacker/alhacker.sqlite`:

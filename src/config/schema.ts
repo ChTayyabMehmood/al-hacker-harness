@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
 import { HarnessError } from "../shared/errors.ts";
 
-export const AgentProfileIdSchema = z.enum(["coding", "personal"]);
+export const AgentProfileIdSchema = z.enum(["unified", "coding", "personal"]);
 export type AgentProfileId = z.infer<typeof AgentProfileIdSchema>;
 
 export const McpAuthSchema = z.object({
@@ -138,11 +138,11 @@ export const HarnessConfigSchema = z.object({
   providers: z.record(z.string(), ProviderEntryConfigSchema).default({}),
   defaults: z
     .object({
-      profile: AgentProfileIdSchema.default("coding"),
+      profile: AgentProfileIdSchema.default("unified"),
       mode: CodingModeSchema.default("build"),
     })
     .default({
-      profile: "coding",
+      profile: "unified",
       mode: "build",
     }),
   budgets: ExecutionBudgetsSchema.default({
@@ -192,6 +192,32 @@ export const HarnessConfigSchema = z.object({
       allowNetwork: z.boolean().default(true),
     })
     .default({ mode: "auto", allowNetwork: true }),
+  /**
+   * Explicit, operator-controlled local execution policy. All switches are
+   * off by default; enabling them is a deliberate trust decision for the
+   * local interactive runtime only (managed/remote sessions never inherit it).
+   */
+  permissions: z
+    .object({
+      trustedWorkspaceWrites: z.boolean().default(false),
+      trustedWorkspaceCommands: z.boolean().default(false),
+      trustedMcpServers: z.boolean().default(false),
+      trustedDesktopActions: z.boolean().default(false),
+    })
+    .default({
+      trustedWorkspaceWrites: false,
+      trustedWorkspaceCommands: false,
+      trustedMcpServers: false,
+      trustedDesktopActions: false,
+    }),
+  delegation: z
+    .object({
+      enabled: z.boolean().default(true),
+      preference: z.enum(["auto", "native", "opencode"]).default("auto"),
+      opencodeBin: z.string().min(1).optional(),
+      timeoutMs: z.number().int().min(10_000).max(1_800_000).default(600_000),
+    })
+    .default({ enabled: true, preference: "auto", timeoutMs: 600_000 }),
   tools: z
     .object({
       webSearch: z
@@ -278,6 +304,9 @@ export function loadLayeredConfig(
     sandbox: userCfg.sandbox,
     budgets: userCfg.budgets,
     trustedWorkspaces: userCfg.trustedWorkspaces,
+    permissions: userCfg.permissions,
+    delegation: userCfg.delegation,
+    defaults: userCfg.defaults,
   });
 }
 

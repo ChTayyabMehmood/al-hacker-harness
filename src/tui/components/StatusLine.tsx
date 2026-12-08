@@ -29,7 +29,8 @@ export function StatusLine({ state, theme, glyphs, width }: StatusLineProps): Re
   const ratio = max && max > 0 ? Math.min(1, used / max) : 0;
   const pct = max && max > 0 ? `${(ratio * 100).toFixed(1)}%` : "ctx ?";
 
-  const modePart = state.profile === "coding" ? state.mode : "assistant";
+  const modePart =
+    state.profile === "coding" || state.profile === "unified" ? state.mode : "assistant";
   const isActive = state.runState !== "IDLE";
 
   let text = "";

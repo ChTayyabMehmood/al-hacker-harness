@@ -190,7 +190,7 @@ export class AlhackerMcpAdapter {
       projects: Array<{
         id: string;
         name: string;
-        profile: "coding" | "personal";
+        profile: "unified" | "coding" | "personal";
         mode: "plan" | "build";
         aliases: string[];
       }>;

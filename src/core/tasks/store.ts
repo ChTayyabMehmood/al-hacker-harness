@@ -170,8 +170,21 @@ export class ExternalTaskStore {
       .immediate();
   }
 
+  /** Return a running task to the queue after a transient workspace-lock conflict. */
+  defer(id: string, activity: string, error?: string): void {
+    const db = this.database.db;
+    db.transaction(() => {
+      const now = new Date().toISOString();
+      const updated = db.run(
+        "UPDATE external_tasks SET status = 'queued', activity = ?, error = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+        [activity, error ?? null, now, id],
+      );
+      if (updated.changes) this.appendEvent(id, "queued", activity, now);
+    }).immediate();
+  }
+
   /** Claims one task atomically, excluding workspaces already executing. */
-  claimNext(): ExternalTask | undefined {
+  claimNext(exclude?: ReadonlySet<string>): ExternalTask | undefined {
     const db = this.database.db;
     const tx = db.transaction(() => {
       const active = db
@@ -190,6 +203,7 @@ export class ExternalTaskStore {
       };
       const task = queued.find(
         (candidate) =>
+          !exclude?.has(candidate.id) &&
           !active.some(
             (running) =>
               running.session_id === candidate.session_id ||

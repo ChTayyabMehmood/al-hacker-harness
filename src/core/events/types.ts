@@ -1,3 +1,5 @@
+import type { AgentProfileId } from "../../config/schema.ts";
+
 export type RunState =
   | "IDLE"
   | "PREPARING"
@@ -79,11 +81,11 @@ export interface RuntimeEventPayloads {
   "session.created": {
     title: string;
     workspaceRoot: string;
-    profile: "coding" | "personal";
+    profile: AgentProfileId;
     mode: "plan" | "build";
   };
   "run.started": {
-    profile: "coding" | "personal";
+    profile: AgentProfileId;
     mode: "plan" | "build";
     providerId: string;
     modelId: string;
@@ -134,6 +136,8 @@ export interface RuntimeEventPayloads {
     changedFiles?: string[];
     artifactId?: string;
     diffPreview?: string;
+    /** Bounded, redacted preview of the actual tool output for terminal visibility. */
+    outputPreview?: string;
   };
   "tool.failed": {
     toolCallId: string;
@@ -145,6 +149,7 @@ export interface RuntimeEventPayloads {
     errorMessage: string;
     denied?: boolean;
     artifactId?: string;
+    outputPreview?: string;
   };
   "tool.cancelled": {
     toolCallId: string;
@@ -173,6 +178,13 @@ export interface RuntimeEventPayloads {
   };
   "plan.updated": {
     steps: PlanStepView[];
+  };
+  "delegation.progress": {
+    taskId: string;
+    engine: "opencode";
+    status: "running" | "completed" | "failed" | "cancelled";
+    detail: string;
+    tool?: string;
   };
   "context.compacted": {
     summarizedCount: number;

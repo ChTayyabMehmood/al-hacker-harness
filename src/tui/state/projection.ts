@@ -27,6 +27,7 @@ export interface ToolRowView {
   diffPreview?: string;
   changedFiles?: string[];
   exitCode?: number;
+  outputPreview?: string;
 }
 
 export interface PendingApprovalView {
@@ -42,6 +43,13 @@ export interface PendingApprovalView {
   canApproveSession: boolean;
 }
 
+export interface DelegationView {
+  taskId: string;
+  engine: "opencode";
+  status: "running" | "completed" | "failed" | "cancelled";
+  lines: string[];
+}
+
 export interface AssistantTurnView {
   id: string;
   runId: string;
@@ -52,6 +60,7 @@ export interface AssistantTurnView {
   text: string;
   tools: ToolRowView[];
   planSteps: PlanStepView[];
+  delegation?: DelegationView;
   outcomeLabel?: string;
   outcomeKind?: string;
   outcomeSummary?: string;
@@ -173,6 +182,9 @@ export function applyRuntimeEvent(prev: TuiState, event: RuntimeEvent): TuiState
               tools: e.turn.tools.map((t) => ({ ...t })),
               planSteps: e.turn.planSteps.map((p) => ({ ...p })),
               changedFiles: [...e.turn.changedFiles],
+              delegation: e.turn.delegation
+                ? { ...e.turn.delegation, lines: [...e.turn.delegation.lines] }
+                : undefined,
             },
           }
         : e,
@@ -303,6 +315,7 @@ export function applyRuntimeEvent(prev: TuiState, event: RuntimeEvent): TuiState
         row.artifactId = p.artifactId;
         row.diffPreview = p.diffPreview;
         row.changedFiles = p.changedFiles;
+        row.outputPreview = p.outputPreview;
       }
       if (p.diffPreview) {
         next.lastDiff = {
@@ -335,6 +348,7 @@ export function applyRuntimeEvent(prev: TuiState, event: RuntimeEvent): TuiState
         row.durationMs = p.durationMs;
         row.errorMessage = sanitizeTerminalText(p.errorMessage);
         row.artifactId = p.artifactId;
+        row.outputPreview = p.outputPreview;
       } else {
         turn.tools.push({
           toolCallId: p.toolCallId,
@@ -345,6 +359,7 @@ export function applyRuntimeEvent(prev: TuiState, event: RuntimeEvent): TuiState
           durationMs: p.durationMs,
           errorMessage: sanitizeTerminalText(p.errorMessage),
           artifactId: p.artifactId,
+          outputPreview: p.outputPreview,
         });
       }
       next.activeToolCount = turn.tools.filter((t) => t.status === "running").length;
@@ -393,6 +408,28 @@ export function applyRuntimeEvent(prev: TuiState, event: RuntimeEvent): TuiState
       if (!event.runId) break;
       const turn = findOrCreateAssistantTurn(next.entries, event.runId, event.timestamp);
       turn.planSteps = p.steps;
+      break;
+    }
+
+    case "delegation.progress": {
+      const p = event.payload as RuntimeEvent<"delegation.progress">["payload"];
+      if (!event.runId) break;
+      const turn = findOrCreateAssistantTurn(next.entries, event.runId, event.timestamp);
+      const detail = sanitizeTerminalText(p.detail);
+      if (!turn.delegation || turn.delegation.taskId !== p.taskId) {
+        turn.delegation = {
+          taskId: p.taskId,
+          engine: p.engine,
+          status: p.status,
+          lines: [detail],
+        };
+      } else {
+        turn.delegation.status = p.status;
+        if (!turn.delegation.lines.includes(detail)) turn.delegation.lines.push(detail);
+        if (turn.delegation.lines.length > 14) {
+          turn.delegation.lines = turn.delegation.lines.slice(-14);
+        }
+      }
       break;
     }
 

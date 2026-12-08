@@ -2,6 +2,7 @@
 import { Command } from "commander";
 import { resolve } from "node:path";
 import { loadImportedMcpConfigsFromFile } from "../core/mcp/importer.ts";
+import { AgentProfileIdSchema } from "../config/schema.ts";
 import { installSkillFromDir, validateSkillDir } from "../core/skills/engine.ts";
 import { HarnessRuntime } from "../core/runtime.ts";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
@@ -11,7 +12,10 @@ import { runDoctorCommand } from "./commands/doctor.ts";
 import { executeHeadlessRun } from "./commands/run.ts";
 
 import { callDaemon } from "../service/client.ts";
+import { createLocalCliRuntime } from "./create-runtime.ts";
 import { registerAutomationCommands } from "./commands/automations.ts";
+import { registerConfigCommands } from "./commands/config.ts";
+import { registerOpenCodeCommand } from "./commands/opencode.ts";
 import { registerServiceCommands } from "./commands/service.ts";
 
 const program = new Command();
@@ -40,7 +44,7 @@ program
         process.exitCode = 2;
         return;
       }
-      const runtime = new HarnessRuntime();
+      const runtime = createLocalCliRuntime();
       await startInteractiveTui({
         runtime,
         sessionId: opts.session,
@@ -56,8 +60,8 @@ program
   .command("run")
   .description("Execute a single prompt headlessly using the harness runtime")
   .argument("<prompt>", "Task prompt to run")
-  .option("-a, --agent <profile>", "Agent profile (coding | personal)", "coding")
-  .option("-m, --mode <mode>", "Coding execution mode (plan | build)", "plan")
+  .option("-a, --agent <profile>", "Agent profile (unified | coding | personal)", "unified")
+  .option("-m, --mode <mode>", "Execution mode (plan | build)", "build")
   .option("-s, --session <sessionId>", "Existing session ID to continue")
   .option("-p, --provider <providerId>", "Provider ID (e.g. deepseek)")
   .option("--model <modelId>", "Model ID")
@@ -66,7 +70,10 @@ program
   .option("--attach <files...>", "Attach local image files (requires a vision-capable model)")
   .option("--json", "Emit machine-readable JSON outcome to stdout")
   .action(async (prompt: string, opts) => {
-    const code = await executeHeadlessRun(prompt, opts);
+    const code = await executeHeadlessRun(prompt, {
+      ...opts,
+      cwd: program.opts().cwd ?? opts.cwd,
+    });
     process.exitCode = code;
   });
 
@@ -189,6 +196,47 @@ sessionsCmd
         process.stdout.write(`${JSON.stringify(forked)}\n`);
       } else {
         process.stdout.write(`Forked ${sessionId} -> ${forked.id} (${forked.title})\n`);
+      }
+    } finally {
+      rt.close();
+    }
+  });
+
+sessionsCmd
+  .command("set-profile")
+  .description("Move an existing session (or all sessions) to a profile without deleting history")
+  .argument("[sessionId]", "Session ID to update")
+  .requiredOption("--to <profile>", "unified | coding | personal")
+  .option("--all", "Apply to every existing session")
+  .option("--json", "Emit JSON")
+  .action((sessionId: string | undefined, opts: { to: string; all?: boolean; json?: boolean }) => {
+    const parsed = AgentProfileIdSchema.safeParse(opts.to);
+    if (!parsed.success) {
+      process.stderr.write("Invalid profile; expected unified, coding, or personal.\n");
+      process.exitCode = 2;
+      return;
+    }
+    const rt = new HarnessRuntime();
+    try {
+      const targets = opts.all ? rt.listSessions() : sessionId ? [rt.resumeSession(sessionId)] : [];
+      if (targets.length === 0) {
+        process.stderr.write(
+          opts.all ? "No sessions found.\n" : "Provide a session ID or --all.\n",
+        );
+        process.exitCode = 2;
+        return;
+      }
+      let updated = 0;
+      for (const session of targets) {
+        rt.updateSessionDefaults(session.id, { profile: parsed.data });
+        updated += 1;
+      }
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify({ updated, profile: parsed.data })}\n`);
+      } else {
+        process.stdout.write(
+          `Updated ${updated} session(s) to profile "${parsed.data}" (history preserved).\n`,
+        );
       }
     } finally {
       rt.close();
@@ -409,11 +457,11 @@ scheduleCmd
   .option("--once <when>", "One-shot reminder (e.g. once:10m or once:2026-12-31T09:00:00Z)")
   .option("--cron <expr>", "Standard 5-field cron expression (e.g. '0 9 * * 1-5')")
   .option("--timezone <tz>", "IANA timezone (default local)")
-  .option("--agent <profile>", "Agent profile (coding | personal)", "personal")
-  .option("--mode <mode>", "Coding mode (plan | build)", "plan")
+  .option("--agent <profile>", "Agent profile (unified | coding | personal)", "unified")
+  .option("--mode <mode>", "Execution mode (plan | build)", "build")
   .option("--cwd <path>", "Workspace root", process.cwd())
   .action(
-    (opts: {
+    async (opts: {
       name: string;
       prompt: string;
       every?: string;
@@ -430,17 +478,31 @@ scheduleCmd
         process.exitCode = 2;
         return;
       }
-      const rt = new HarnessRuntime();
+      const root = resolve(program.opts().cwd ?? opts.cwd);
+      const rt = createLocalCliRuntime({ workspaceRoot: root });
       try {
+        const profileParse = AgentProfileIdSchema.safeParse(opts.agent);
+        const profile = profileParse.success ? profileParse.data : "unified";
+        const mode = opts.mode === "plan" ? "plan" : "build";
+        let projectWarning = "";
+        if (rt.automationGateway?.ensureWorkspaceProject) {
+          try {
+            await rt.automationGateway.ensureWorkspaceProject(profile, mode);
+          } catch {
+            projectWarning =
+              "Warning: daemon workspace registration failed; start the daemon and re-register for automatic firing.";
+          }
+        }
         const task = rt.scheduler.createTask({
           name: opts.name,
           prompt: opts.prompt,
           schedule: scheduleExpr,
           timezone: opts.timezone,
-          workspaceRoot: resolve(opts.cwd),
-          profile: opts.agent === "coding" ? "coding" : "personal",
-          mode: opts.mode === "build" ? "build" : "plan",
+          workspaceRoot: root,
+          profile,
+          mode,
         });
+        if (projectWarning) process.stderr.write(`${projectWarning}\n`);
         process.stdout.write(`${JSON.stringify(task, null, 2)}\n`);
       } finally {
         rt.close();
@@ -797,6 +859,8 @@ tasksCmd
 
 registerServiceCommands(program, mcpCmd, tasksCmd);
 registerAutomationCommands(program);
+registerConfigCommands(program);
+registerOpenCodeCommand(program);
 
 if (import.meta.main) {
   try {

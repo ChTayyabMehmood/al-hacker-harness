@@ -1,5 +1,6 @@
 import type { ApprovalHandler } from "../permissions/types.ts";
 import { realpathSync } from "node:fs";
+import { HarnessError } from "../../shared/errors.ts";
 import type { HarnessRuntime } from "../runtime.ts";
 import type { RunOutcomeKind, RuntimeEvent } from "../events/types.ts";
 import type { ExternalTaskStore, ExternalTask, ExternalTaskStatus } from "./store.ts";
@@ -8,6 +9,9 @@ import type { ExternalTaskStore, ExternalTask, ExternalTaskStatus } from "./stor
 export class ExternalTaskWorker {
   private readonly active = new Map<string, { task: ExternalTask; cancelRequested: boolean }>();
   private readonly executions = new Set<Promise<void>>();
+  private readonly retryAt = new Map<string, number>();
+  private readonly retryCounts = new Map<string, number>();
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
 
   constructor(
@@ -23,7 +27,8 @@ export class ExternalTaskWorker {
 
   /** Schedule work after the submission response has had a chance to return. */
   wake(): void {
-    if (!this.stopped) setTimeout(() => this.pump(), 0);
+    if (this.stopped) return;
+    setTimeout(() => this.pump(), 0);
   }
 
   cancel(owner: string, taskId: string): "requested" | "cancelled" | "not_found_or_inactive" {
@@ -37,6 +42,7 @@ export class ExternalTaskWorker {
 
   stop(): void {
     this.stopped = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     for (const entry of this.active.values()) {
       entry.cancelRequested = true;
       this.runtime.cancelTask(entry.task.session_id);
@@ -50,8 +56,16 @@ export class ExternalTaskWorker {
   }
 
   private pump(): void {
-    while (!this.stopped && this.active.size < this.concurrency) {
-      const task = this.store.claimNext();
+    if (this.stopped) return;
+    const now = Date.now();
+    for (const [id, at] of this.retryAt.entries()) {
+      if (at <= now) this.retryAt.delete(id);
+    }
+    const deferred = new Set(
+      [...this.retryAt.entries()].filter(([, at]) => at > now).map(([id]) => id),
+    );
+    while (this.active.size < this.concurrency) {
+      const task = this.store.claimNext(deferred);
       if (!task) break;
       const entry = { task, cancelRequested: false };
       this.active.set(task.id, entry);
@@ -64,6 +78,12 @@ export class ExternalTaskWorker {
         () => this.executions.delete(execution),
         () => this.executions.delete(execution),
       );
+    }
+
+    if (deferred.size > 0) {
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      const nextAt = Math.min(...[...this.retryAt.values()]);
+      this.retryTimer = setTimeout(() => this.wake(), Math.max(250, nextAt - Date.now()));
     }
   }
 
@@ -150,7 +170,38 @@ export class ExternalTaskWorker {
       // A headless approval-required outcome has already stopped; it is not an active approval.
       const outcome = result.outcome === "approval_required" ? "paused" : status[result.outcome];
       this.store.finish(task.id, outcome, result.summary, result, result.errorMessage);
-    } catch {
+      this.retryAt.delete(task.id);
+      this.retryCounts.delete(task.id);
+    } catch (error) {
+      const workspaceBusy =
+        error instanceof HarnessError &&
+        error.code === "CONFLICT" &&
+        /workspace|conflicting task/i.test(error.message);
+      if (workspaceBusy) {
+        const attempts = (this.retryCounts.get(task.id) ?? 0) + 1;
+        if (attempts <= 60) {
+          this.retryCounts.set(task.id, attempts);
+          this.retryAt.set(task.id, Date.now() + 5000);
+          this.store.defer(
+            task.id,
+            "Waiting for the workspace lock held by another local run",
+            error.message,
+          );
+          return;
+        }
+        this.retryAt.delete(task.id);
+        this.retryCounts.delete(task.id);
+        this.store.finish(
+          task.id,
+          "failed",
+          "Workspace remained busy with another local run",
+          undefined,
+          "Workspace remained busy with another local run",
+        );
+        return;
+      }
+      this.retryAt.delete(task.id);
+      this.retryCounts.delete(task.id);
       this.store.finish(
         task.id,
         "failed",

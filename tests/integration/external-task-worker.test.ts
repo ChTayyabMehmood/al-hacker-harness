@@ -54,6 +54,59 @@ test("worker executes persisted work through runtime, records events, and cancel
   }
 });
 
+test("worker defers and retries when a local foreground run holds the workspace lock", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "external-busy-"));
+  const provider = new ScriptedMockProvider([
+    { delayMs: 300, textChunks: ["Foreground done"], finishReason: "stop" },
+    { textChunks: ["Background done"], finishReason: "stop" },
+  ]);
+  const runtime = new HarnessRuntime({
+    dbPath: join(dir, "state.sqlite"),
+    artifactDir: join(dir, "artifacts"),
+    providers: [provider],
+    config: HarnessConfigSchema.parse({
+      provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+    }),
+  });
+  const store = new ExternalTaskStore(runtime.db);
+  const worker = new ExternalTaskWorker(runtime, store, async () => true);
+  try {
+    runtime.db.db.run(
+      "INSERT INTO service_projects VALUES ('busy','Busy',?,'unified','build',NULL,NULL)",
+      [dir],
+    );
+    const session = runtime.createSession({
+      workspaceRoot: dir,
+      profile: "unified",
+      mode: "build",
+    });
+    const backgroundSession = runtime.createSession({
+      workspaceRoot: dir,
+      profile: "unified",
+      mode: "build",
+    });
+    const foreground = runtime.submitTask({ sessionId: session.id, prompt: "Foreground" });
+    await until(() => provider.recordedRequests.length === 1);
+    const task = store.submit("alice", "Background", backgroundSession.id);
+    worker.wake();
+    await until(() => store.get("alice", task.id)?.activity?.includes("workspace lock") === true);
+    expect(store.get("alice", task.id)?.status).toBe("queued");
+    await foreground;
+    for (let i = 0; i < 900; i++) {
+      if (store.get("alice", task.id)?.status === "completed") break;
+      await Bun.sleep(10);
+    }
+    expect(store.get("alice", task.id)?.status).toBe("completed");
+    expect(JSON.parse(store.get("alice", task.id)?.result_json ?? "{}").summary).toContain(
+      "Background done",
+    );
+  } finally {
+    worker.stop();
+    runtime.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 20_000);
+
 test("worker rejects revoked authorization before making a provider request", async () => {
   const dir = mkdtempSync(join(tmpdir(), "external-denied-"));
   const provider = new ScriptedMockProvider([{ textChunks: ["unexpected"] }]);

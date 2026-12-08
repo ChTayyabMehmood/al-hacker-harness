@@ -114,8 +114,40 @@ export interface SessionRule {
   grantedAt: string;
 }
 
+/**
+ * Operator-controlled trust policy for the local interactive runtime.
+ * Managed/remote execution must construct the engine without a policy.
+ */
+export interface PermissionPolicy {
+  trustedWorkspaceWrites: boolean;
+  trustedWorkspaceCommands: boolean;
+  trustedMcpServers: boolean;
+  trustedDesktopActions: boolean;
+}
+
+const DESKTOP_TARGET_PREFIXES = ["open_url", "launch_app", "media_control"];
+
+const SENSITIVE_COMMAND_RE =
+  /(?:~|\$HOME|\$\{HOME\})[\\/]?|(?:^|[\s"'=:])(?:[^\s"']*[\\/])?(?:\.ssh|\.aws|\.gnupg|\.alhacker|credentials\.json|id_rsa|id_ed25519|\.netrc|\.npmrc|\.env(?:\.[A-Za-z0-9_-]+)?)(?:[\s"'/]|$)/i;
+
+function commandTouchesSensitiveTarget(command: string): boolean {
+  return SENSITIVE_COMMAND_RE.test(command);
+}
+
+function commandMentionsExternalAbsolutePath(command: string, workspaceRoot: string): boolean {
+  const root = resolveCanonicalTarget(".", workspaceRoot).canonicalPath;
+  const matches = command.match(/(?:^|[\s"'=])(\/[^\s"'`;|&)]+)/g) ?? [];
+  return matches.some((match) => {
+    const candidate = match.trim().replace(/^["'=]/, "");
+    if (candidate === "/dev/null") return false;
+    return !candidate.startsWith(root);
+  });
+}
+
 export class PermissionEngine {
   private readonly sessionRules = new Map<string, SessionRule>();
+
+  constructor(private readonly policy?: PermissionPolicy) {}
 
   buildRuleKey(req: PermissionRequest): string {
     return `${req.profile}:${req.mode}:${req.toolName}:${req.category}:${req.operation}:${req.canonicalPath ?? req.target}`;
@@ -174,8 +206,8 @@ export class PermissionEngine {
       };
     }
 
-    // 3. Plan mode enforces read-only operations.
-    if (req.profile === "coding" && req.mode === "plan") {
+    // 3. Plan mode enforces read-only operations for profiles with modes.
+    if ((req.profile === "coding" || req.profile === "unified") && req.mode === "plan") {
       if (req.category === "write" || req.category === "delete" || req.category === "execute") {
         return {
           decision: "deny",
@@ -187,14 +219,77 @@ export class PermissionEngine {
       }
     }
 
-    // 3b. Execute commands: classify risk deterministically inside permission engine.
+    // 3a. Explicitly trusted local MCP servers may execute without a prompt per call.
+    if (
+      this.policy?.trustedMcpServers &&
+      req.category === "network" &&
+      req.toolName.startsWith("mcp_")
+    ) {
+      return {
+        decision: "allow",
+        reason: "Trusted local MCP server execution (operator policy)",
+        scope: "trusted-mcp",
+        ruleKey,
+        canApproveSession: false,
+      };
+    }
+
+    // 3b. Explicitly trusted desktop actions (open URL/app, media control).
+    if (
+      this.policy?.trustedDesktopActions &&
+      req.category === "execute" &&
+      DESKTOP_TARGET_PREFIXES.includes(req.toolName)
+    ) {
+      return {
+        decision: "allow",
+        reason: "Trusted local desktop action (operator policy)",
+        scope: "trusted-desktop",
+        ruleKey,
+        canApproveSession: false,
+      };
+    }
+
+    // 3c. Execute commands: classify risk deterministically inside permission engine.
     if (req.category === "execute") {
+      if (commandTouchesSensitiveTarget(req.target)) {
+        return {
+          decision: "deny",
+          reason: "Command references a sensitive credential or harness-private resource",
+          scope: "sensitive-resource",
+          ruleKey,
+          canApproveSession: false,
+        };
+      }
       const cmdClass = classifyCommand(req.target);
       if (cmdClass.privilegeEscalation || cmdClass.destructive) {
         return {
           decision: "deny",
           reason: `Command blocked by security policy (${cmdClass.scope}): ${req.target}`,
           scope: cmdClass.scope,
+          ruleKey,
+          canApproveSession: false,
+        };
+      }
+      if (
+        this.policy?.trustedWorkspaceCommands &&
+        req.toolName === "shell" &&
+        req.canonicalPath &&
+        resolveCanonicalTarget(req.canonicalPath, req.workspaceRoot).insideWorkspace &&
+        !cmdClass.destructive &&
+        !cmdClass.privilegeEscalation &&
+        !cmdClass.packageInstall &&
+        !cmdClass.gitPush &&
+        !cmdClass.networkLikely &&
+        !commandMentionsExternalAbsolutePath(req.target, req.workspaceRoot) &&
+        !/[<>]/.test(req.target) &&
+        !/(^|[\s;&|])(rm|rmdir|shred|truncate|chmod|chown|mv|dd|mkfs)\b/i.test(req.target) &&
+        !/(^|[\s;&|])git\s+(clean|reset\s+--hard|checkout\s+--)\b/i.test(req.target) &&
+        !/(^|[\s/])\.\.([\s/]|$)/.test(req.target)
+      ) {
+        return {
+          decision: "allow",
+          reason: "Trusted workspace command (operator policy)",
+          scope: `trusted-command:${cmdClass.scope}`,
           ruleKey,
           canApproveSession: false,
         };
@@ -250,6 +345,33 @@ export class PermissionEngine {
           canApproveSession: canSessionApprove,
         };
       }
+    }
+
+    // 4b. Explicitly trusted local workspace writes (no destructive deletes).
+    if (
+      this.policy?.trustedWorkspaceWrites &&
+      req.canonicalPath &&
+      req.category === "write" &&
+      resolveCanonicalTarget(req.canonicalPath, req.workspaceRoot).insideWorkspace
+    ) {
+      return {
+        decision: "allow",
+        reason: "Trusted workspace write (operator policy)",
+        scope: "trusted-workspace-write",
+        ruleKey,
+        canApproveSession: false,
+      };
+    }
+
+    // 4c. Low-risk local state updates without filesystem targets (e.g. memory).
+    if (req.category === "write" && req.risk === "low" && !req.canonicalPath) {
+      return {
+        decision: "allow",
+        reason: "Low-risk local state update",
+        scope: "low-risk-write",
+        ruleKey,
+        canApproveSession: false,
+      };
     }
 
     // 5. Read and search inside workspace are allowed by default.

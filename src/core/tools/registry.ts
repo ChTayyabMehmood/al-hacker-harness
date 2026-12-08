@@ -93,7 +93,26 @@ export const DEFAULT_PERSONAL_CORE_TOOLS = new Set<string>([
   "discover_tools",
 ]);
 
-export const DEFAULT_CORE_TOOLS = DEFAULT_CODING_CORE_TOOLS;
+/**
+ * Unified core catalog: the union of the coding and personal starting tools,
+ * plus memory so "remember this" works without an extra discovery step. Git,
+ * LSP, background processes, documents, schedules, delegation, skills,
+ * subagents and MCP/browser tools remain progressive and are unlocked by
+ * discover_tools. This keeps the initial prompt compact.
+ */
+export const DEFAULT_UNIFIED_CORE_TOOLS = new Set<string>([
+  ...DEFAULT_CODING_CORE_TOOLS,
+  "move",
+  "copy",
+  "system_info",
+  "open_url",
+  "launch_app",
+  "media_control",
+  "memory_search",
+  "memory_save",
+]);
+
+export const DEFAULT_CORE_TOOLS = DEFAULT_UNIFIED_CORE_TOOLS;
 
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDefinition<unknown>>();
@@ -109,6 +128,10 @@ export class ToolRegistry {
   private isCoreTool(name: string, profile?: AgentProfileId, mode?: CodingMode): boolean {
     if (this.customCoreToolNames.has(name)) return true;
     if (profile === "personal") return DEFAULT_PERSONAL_CORE_TOOLS.has(name);
+    if (profile === "unified") {
+      if (mode === "plan") return DEFAULT_PLAN_CORE_TOOLS.has(name);
+      return DEFAULT_UNIFIED_CORE_TOOLS.has(name);
+    }
     if (profile === "coding" && mode === "plan") return DEFAULT_PLAN_CORE_TOOLS.has(name);
     return DEFAULT_CODING_CORE_TOOLS.has(name);
   }
@@ -118,7 +141,7 @@ export class ToolRegistry {
     profile?: AgentProfileId,
     mode?: CodingMode,
   ): boolean {
-    if (profile === "coding" && mode === "plan") {
+    if ((profile === "coding" || profile === "unified") && mode === "plan") {
       return tool.readOnly || tool.name === "task";
     }
     return true;
@@ -163,6 +186,9 @@ export class ToolRegistry {
   list(profile?: AgentProfileId): ToolDefinition<unknown>[] {
     const all = [...this.tools.values()];
     if (!profile) return all;
+    // Unified is the deliberate superset profile: every registered tool is
+    // eligible, while runtime mode/permission checks still gate execution.
+    if (profile === "unified") return all;
     return all.filter((t) => !t.profiles || t.profiles.includes(profile));
   }
 
@@ -307,7 +333,7 @@ export class ToolExecutor {
       };
     }
 
-    if (tool.profiles && !tool.profiles.includes(input.profile)) {
+    if (tool.profiles && input.profile !== "unified" && !tool.profiles.includes(input.profile)) {
       const msg = `Tool "${input.toolName}" is not enabled for profile "${input.profile}"`;
       this.events.emit(
         "tool.failed",
@@ -871,6 +897,7 @@ export class ToolExecutor {
             errorCode: "COMMAND_FAILED",
             errorMessage: sanitizedSummary,
             artifactId,
+            outputPreview: finalOutput.slice(0, 2400),
           },
           input.runId,
         );
@@ -898,6 +925,7 @@ export class ToolExecutor {
           changedFiles: execResult.changedFiles,
           artifactId,
           diffPreview: execResult.diffPreview,
+          outputPreview: finalOutput.slice(0, 2400),
         },
         input.runId,
       );

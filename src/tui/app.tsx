@@ -284,7 +284,12 @@ export function AppShell({
       }
       const updated = runtime.updateSessionDefaults(cur.sessionId, patch);
       setTuiState((p) => ({ ...p, profile: updated.profile, mode: updated.mode }));
-      const modeLabel = updated.profile === "coding" ? `Coding · ${updated.mode}` : "Personal";
+      const modeLabel =
+        updated.profile === "coding"
+          ? `Coding · ${updated.mode}`
+          : updated.profile === "unified"
+            ? `ALHACKER · ${updated.mode}`
+            : "Personal";
       pushSystemMessage(`Switched active session to ${modeLabel}.`);
       return true;
     },
@@ -343,7 +348,13 @@ export function AppShell({
           return;
         }
         case "/agents":
-          setOverlay({ kind: "agents", selectedIdx: s.profile === "coding" ? 0 : 1 });
+          setOverlay({
+            kind: "agents",
+            selectedIdx: s.profile === "unified" ? 0 : s.profile === "coding" ? 1 : 2,
+          });
+          return;
+        case "/unified":
+          switchSessionProfileMode({ profile: "unified" });
           return;
         case "/coding":
           switchSessionProfileMode({ profile: "coding", mode: s.mode });
@@ -352,10 +363,16 @@ export function AppShell({
           switchSessionProfileMode({ profile: "personal" });
           return;
         case "/plan":
-          switchSessionProfileMode({ profile: "coding", mode: "plan" });
+          switchSessionProfileMode({
+            profile: s.profile === "personal" ? "coding" : s.profile,
+            mode: "plan",
+          });
           return;
         case "/build":
-          switchSessionProfileMode({ profile: "coding", mode: "build" });
+          switchSessionProfileMode({
+            profile: s.profile === "personal" ? "coding" : s.profile,
+            mode: "build",
+          });
           return;
         case "/new": {
           if (s.runState !== "IDLE") {
@@ -717,14 +734,24 @@ export function AppShell({
 
       syncPromptValue("");
       // Launch task using interactive deferred approval handler bound to this run.
-      void runtime.submitTask({
-        sessionId: cur.sessionId,
-        prompt: promptToSubmit,
-        approvalHandler: (record, signal) => {
-          const activeRunId = stateRef.current.runId ?? record.runId;
-          return runtime.createDeferredApprovalHandler(cur.sessionId, activeRunId)(record, signal);
-        },
-      });
+      void runtime
+        .submitTask({
+          sessionId: cur.sessionId,
+          prompt: promptToSubmit,
+          approvalHandler: (record, signal) => {
+            const activeRunId = stateRef.current.runId ?? record.runId;
+            return runtime.createDeferredApprovalHandler(cur.sessionId, activeRunId)(
+              record,
+              signal,
+            );
+          },
+        })
+        .catch((err: unknown) => {
+          pushSystemMessage(
+            `Could not start the run: ${err instanceof Error ? err.message : String(err)}`,
+            "error",
+          );
+        });
     },
     [openOverlayForCommand, pushSystemMessage, runtime, slashMatchesIdx, syncPromptValue],
   );
@@ -1138,10 +1165,16 @@ export function AppShell({
         return;
       }
       if (overlay.kind === "agents") {
-        if (key.name === "up") setOverlay({ ...overlay, selectedIdx: 0 });
-        else if (key.name === "down") setOverlay({ ...overlay, selectedIdx: 1 });
+        const profiles = ["unified", "coding", "personal"] as const;
+        if (key.name === "up")
+          setOverlay({ ...overlay, selectedIdx: Math.max(0, overlay.selectedIdx - 1) });
+        else if (key.name === "down")
+          setOverlay({
+            ...overlay,
+            selectedIdx: Math.min(profiles.length - 1, overlay.selectedIdx + 1),
+          });
         else if (key.name === "return" || key.name === "enter") {
-          const nextProfile: AgentProfileId = overlay.selectedIdx === 0 ? "coding" : "personal";
+          const nextProfile: AgentProfileId = profiles[overlay.selectedIdx] ?? "unified";
           switchSessionProfileMode({ profile: nextProfile });
           setOverlay({ kind: "none" });
         }
@@ -1497,11 +1530,11 @@ export function AppShell({
     }
 
     if (key.shift && key.name === "tab") {
-      if (stateRef.current.profile === "coding") {
+      if (stateRef.current.profile === "coding" || stateRef.current.profile === "unified") {
         const nextMode = stateRef.current.mode === "plan" ? "build" : "plan";
         switchSessionProfileMode({ mode: nextMode });
       } else {
-        switchSessionProfileMode({ profile: "coding", mode: "build" });
+        switchSessionProfileMode({ profile: "unified", mode: "build" });
       }
       return;
     }
@@ -1521,7 +1554,15 @@ export function AppShell({
         if (chosen) syncPromptValue(chosen.command);
         return;
       }
-      setOverlay({ kind: "agents", selectedIdx: stateRef.current.profile === "coding" ? 0 : 1 });
+      setOverlay({
+        kind: "agents",
+        selectedIdx:
+          stateRef.current.profile === "unified"
+            ? 0
+            : stateRef.current.profile === "coding"
+              ? 1
+              : 2,
+      });
       return;
     }
 

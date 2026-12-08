@@ -6,7 +6,7 @@ export interface RouteDecision {
   requested: EngineChoice;
   engine: ResolvedEngine;
   channel: ExecutionChannel;
-  harnessProfile?: "coding" | "personal";
+  harnessProfile?: "unified" | "coding" | "personal";
   harnessMode?: "plan" | "build";
   reason: string;
   uncertain: boolean;
@@ -16,7 +16,7 @@ export interface RouteDecision {
 export interface StudioProject {
   id: string;
   name: string;
-  profile: "coding" | "personal";
+  profile: "unified" | "coding" | "personal";
   mode: "plan" | "build";
   aliases: string[];
   source: "harness" | "studio-demo";

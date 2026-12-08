@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { AgentProfileIdSchema, CodingModeSchema } from "../../config/schema.ts";
-import { HarnessRuntime } from "../../core/runtime.ts";
+import { createLocalCliRuntime } from "../create-runtime.ts";
+import type { HarnessRuntime } from "../../core/runtime.ts";
 import { HarnessError } from "../../shared/errors.ts";
 import { EXIT_CODE, outcomeToExitCode } from "../exit-codes.ts";
 
@@ -21,9 +22,9 @@ export async function executeHeadlessRun(
   options: RunCommandOptions,
   runtimeFactory?: () => HarnessRuntime,
 ): Promise<number> {
-  const profileParse = AgentProfileIdSchema.safeParse(options.agent ?? "coding");
+  const profileParse = AgentProfileIdSchema.safeParse(options.agent ?? "unified");
   if (!profileParse.success) {
-    const errObj = { error: "Invalid --agent profile; expected coding or personal" };
+    const errObj = { error: "Invalid --agent profile; expected unified, coding, or personal" };
     if (options.json) {
       process.stdout.write(`${JSON.stringify(errObj)}\n`);
     } else {
@@ -32,7 +33,7 @@ export async function executeHeadlessRun(
     return EXIT_CODE.CONFIG_ERROR;
   }
 
-  const modeParse = CodingModeSchema.safeParse(options.mode ?? "plan");
+  const modeParse = CodingModeSchema.safeParse(options.mode ?? "build");
   if (!modeParse.success) {
     const errObj = { error: "Invalid --mode; expected plan or build" };
     if (options.json) {
@@ -43,7 +44,7 @@ export async function executeHeadlessRun(
     return EXIT_CODE.CONFIG_ERROR;
   }
 
-  const runtime = runtimeFactory ? runtimeFactory() : new HarnessRuntime();
+  const runtime = runtimeFactory ? runtimeFactory() : createLocalCliRuntime();
 
   const sigintHandler = () => {
     // Cancel active runs cleanly on SIGINT.

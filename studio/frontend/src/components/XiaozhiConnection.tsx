@@ -19,7 +19,7 @@ import { StatusBadge } from "./StatusBadge.tsx";
 interface HarnessProjectRow {
   id: string;
   name: string;
-  profile: "coding" | "personal";
+  profile: "unified" | "coding" | "personal";
   mode: "plan" | "build";
 }
 

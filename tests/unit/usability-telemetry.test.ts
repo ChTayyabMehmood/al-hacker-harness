@@ -216,6 +216,10 @@ describe("Usability, Token Optimization, Per-Request Telemetry & Personal Tools"
     await runSlash("/coding");
     expect(rt.resumeSession(session.id).profile).toBe("coding");
 
+    await runSlash("/unified");
+    expect(rt.resumeSession(session.id).profile).toBe("unified");
+    expect(setup.captureCharFrame()).toContain("ALHACKER · build");
+
     setup.renderer.destroy();
   });
 

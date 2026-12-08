@@ -57,6 +57,15 @@ export {
   buildDefaultProviders,
 } from "./core/providers/presets.ts";
 export type { RunResult } from "./core/agent/loop.ts";
+export {
+  AGENT_PROFILES,
+  UNIFIED_PROFILE,
+  getAgentProfile,
+  listAgentProfiles,
+  type AgentProfile,
+} from "./core/agent/profiles.ts";
+export { OpenCodeDelegator, type OpenCodeDelegationResult } from "./core/delegation/opencode.ts";
+export type { AutomationGateway } from "./core/tools/builtin/automation-tools.ts";
 export type { ToolDefinition, ToolContext, ToolExecutionResult } from "./core/tools/types.ts";
 export { SkillEngine, type SkillEntry, type SkillStatus } from "./core/skills/engine.ts";
 export { MemoryManager } from "./core/memory/manager.ts";

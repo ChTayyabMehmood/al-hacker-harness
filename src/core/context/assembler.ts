@@ -101,9 +101,9 @@ export class ContextAssembler {
     // 1. Deterministic workspace header
     sections.push(`Workspace: ${params.workspaceRoot}`);
 
-    // 2. Scoped AGENTS.md (for coding profile; treated as untrusted project guidance, never overrides runtime policy)
+    // 2. Scoped AGENTS.md (coding/unified profiles; untrusted project guidance, never overrides runtime policy)
     let agentsText = "";
-    if (params.profile === "coding") {
+    if (params.profile === "coding" || params.profile === "unified") {
       const docs = discoverAgentsMd(params.workspaceRoot);
       for (const doc of docs) {
         const block = `Project (${doc.relPath}):\n${doc.content}`;
@@ -166,7 +166,10 @@ export class ContextAssembler {
     }
 
     const baseSystem = getAgentProfile(session.profile).systemPrompt(session.mode);
-    const docs = session.profile === "coding" ? discoverAgentsMd(session.workspaceRoot) : [];
+    const docs =
+      session.profile === "coding" || session.profile === "unified"
+        ? discoverAgentsMd(session.workspaceRoot)
+        : [];
     const agentsText = docs.map((d) => d.content).join("\n");
     const skillsMeta = this.skills.formatMetadataSummary(session.profile);
     const memories = this.memory.searchForContext({

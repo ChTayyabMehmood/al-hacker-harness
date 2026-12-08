@@ -191,7 +191,7 @@ export class LocalOperatorAdapter {
     id: string;
     path: string;
     name?: string;
-    profile?: "coding" | "personal";
+    profile?: "unified" | "coding" | "personal";
     mode?: "plan" | "build";
     aliases?: string[];
   }): Promise<Record<string, unknown>> {
@@ -257,14 +257,14 @@ export class LocalOperatorAdapter {
   }
 
   async listHarnessProjects(): Promise<
-    Array<{ id: string; name: string; profile: "coding" | "personal"; mode: "plan" | "build" }>
+    Array<{ id: string; name: string; profile: "unified" | "coding" | "personal"; mode: "plan" | "build" }>
   > {
     return this.cachedRead("projects", 10_000, async () => {
       const out = await this.runCliJson<{
         projects?: Array<{
           id: string;
           name?: string;
-          profile?: "coding" | "personal";
+          profile?: "unified" | "coding" | "personal";
           mode?: "plan" | "build";
         }>;
       }>(["projects", "list"], 5_000);

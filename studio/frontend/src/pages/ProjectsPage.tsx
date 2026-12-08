@@ -24,7 +24,7 @@ export function ProjectsPage({
   const [regId, setRegId] = useState("");
   const [regPath, setRegPath] = useState("");
   const [regMode, setRegMode] = useState<"plan" | "build">("build");
-  const [regProfile, setRegProfile] = useState<"coding" | "personal">("coding");
+  const [regProfile, setRegProfile] = useState<"unified" | "coding" | "personal">("coding");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -156,9 +156,10 @@ export function ProjectsPage({
             <div className="flex items-center gap-2">
               <select
                 value={regProfile}
-                onChange={(e) => setRegProfile(e.target.value as "coding" | "personal")}
+                onChange={(e) => setRegProfile(e.target.value as "unified" | "coding" | "personal")}
                 className="rounded border border-[#2b2b33] bg-[#1a1a1f] px-2 py-1 text-xs text-[#e9e5dd]"
               >
+                <option value="unified">unified</option>
                 <option value="coding">coding</option>
                 <option value="personal">personal</option>
               </select>

@@ -241,6 +241,66 @@ export class ExecutionService {
     };
   }
 
+  /**
+   * Idempotent project registration for the local unified agent. A workspace
+   * root has one project record; requesting a new profile/mode updates it and
+   * adds the requested id as an alias so callers can keep using their id.
+   */
+  ensureProject(input: z.output<typeof projectInput>): Project {
+    const root = realpathSync(input.path);
+    const stat = statSync(root);
+    if (!stat.isDirectory() || contains(root, this.dataDir) || contains(this.dataDir, root)) {
+      throw new HarnessError(
+        "VALIDATION_ERROR",
+        "Project must be a directory outside the harness data directory",
+      );
+    }
+    if (input.provider && !this.runtime.providers.has(input.provider))
+      throw new HarnessError("NOT_FOUND", "Provider is not configured");
+    const existing = this.db
+      .query<Project, [string]>("SELECT * FROM service_projects WHERE root = ?")
+      .get(root);
+    if (!existing) {
+      return this.addProject(input);
+    }
+    this.db
+      .transaction(() => {
+        this.db.run(
+          "UPDATE service_projects SET name = ?, profile = ?, mode = ?, provider = ?, model = ? WHERE id = ?",
+          [
+            input.name,
+            input.profile,
+            input.mode,
+            input.provider ?? null,
+            input.model ?? null,
+            existing.id,
+          ],
+        );
+        if (input.id !== existing.id) {
+          const aliasExists = this.db
+            .query("SELECT 1 FROM service_project_aliases WHERE alias = ?")
+            .get(input.id);
+          if (!aliasExists) {
+            this.db.run("INSERT INTO service_project_aliases VALUES (?, ?)", [
+              input.id,
+              existing.id,
+            ]);
+          }
+        }
+      })
+      .immediate();
+    this.audit(LOCAL_OWNER, "ensure_project", true);
+    return {
+      id: existing.id,
+      name: input.name,
+      root,
+      profile: input.profile,
+      mode: input.mode,
+      provider: input.provider ?? null,
+      model: input.model ?? null,
+    };
+  }
+
   private projects(owner: string): Project[] {
     if (owner === LOCAL_OWNER)
       return this.db.query<Project, []>("SELECT * FROM service_projects ORDER BY id").all();
@@ -360,6 +420,40 @@ export class ExecutionService {
 
   tickAutomations(): void {
     this.automations.tick();
+  }
+
+  /** Reflect completed external-task outcomes back into schedule history. */
+  refreshScheduleRuns(): void {
+    const done = this.db
+      .query<
+        { id: string; status: string; error: string | null; updated_at: string },
+        []
+      >(`SELECT t.id, t.status, t.error, t.updated_at FROM external_tasks t
+         JOIN schedule_runs r ON r.id = t.id
+         WHERE r.status = 'queued'
+           AND t.status NOT IN ('queued', 'running', 'waiting_approval')
+         LIMIT 200`)
+      .all();
+    if (done.length === 0) return;
+    this.db
+      .transaction(() => {
+        for (const task of done) {
+          this.db.run(
+            "UPDATE schedule_runs SET status = ?, outcome = ?, error_message = ?, ended_at = ? WHERE id = ? AND status = 'queued'",
+            [task.status, task.status, task.error, task.updated_at, task.id],
+          );
+          const run = this.db
+            .query<{ task_id: string }, [string]>("SELECT task_id FROM schedule_runs WHERE id = ?")
+            .get(task.id);
+          if (run) {
+            this.db.run("UPDATE scheduled_tasks SET last_outcome = ? WHERE id = ?", [
+              task.status,
+              run.task_id,
+            ]);
+          }
+        }
+      })
+      .immediate();
   }
 
   triggerWebhook(id: string, token: string, key: string) {

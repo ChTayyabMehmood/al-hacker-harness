@@ -23,7 +23,8 @@ export function WelcomeView({
 }: WelcomeViewProps): React.ReactNode {
   const shortTerminal = height < 20;
   const narrow = width < 60;
-  const modeLabel = state.profile === "coding" ? `${state.mode} mode` : "assistant";
+  const modeLabel =
+    state.profile === "coding" || state.profile === "unified" ? `${state.mode} mode` : "assistant";
   const branchSuffix = gitBranch ? ` · ${gitBranch}` : "";
 
   return (

@@ -49,7 +49,7 @@ export function EngineBadge({ engine }: { engine: "alhacker" | "opencode" | "aut
   if (engine === "opencode") {
     return (
       <span className="inline-flex items-center rounded border border-[#7d9bb5]/35 bg-[#7d9bb5]/10 px-1.5 py-0.5 font-mono text-[11px] text-[#7d9bb5]">
-        OpenCode
+        Smart Agent
       </span>
     );
   }

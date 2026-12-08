@@ -43,7 +43,7 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
         requested: "opencode",
         engine: "alhacker",
         channel: "alhacker-mcp",
-        reason: "OpenCode binary unavailable; falling back to ALHACKER Harness.",
+        reason: "Smart Agent engine unavailable; falling back to ALHACKER Harness.",
         uncertain: true,
         requiresWritableWorkspace: true,
       };
@@ -56,7 +56,7 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
         harnessProfile: "personal",
         harnessMode: isWebResearch ? "build" : "plan",
         reason:
-          "OpenCode is a software-engineering specialist; this general task was routed to the local ALHACKER runtime with browser/MCP access.",
+          "Smart Agent is reserved for coding work; this general task was routed to the local ALHACKER runtime with browser/MCP access.",
         uncertain: true,
         requiresWritableWorkspace: false,
       };
@@ -65,7 +65,7 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
       requested: "opencode",
       engine: "opencode",
       channel: "opencode",
-      reason: "User explicitly selected OpenCode coding specialist.",
+      reason: "User explicitly selected the Smart Agent coding specialist.",
       uncertain: false,
       requiresWritableWorkspace: true,
     };
@@ -140,7 +140,7 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
         requested: "auto",
         engine: "opencode",
         channel: "opencode",
-        reason: "Multi-file build / complex application task routed to OpenCode coding specialist.",
+        reason: "Multi-file build / complex application task routed to the Smart Agent coding specialist.",
         uncertain: false,
         requiresWritableWorkspace: true,
       };
@@ -151,7 +151,7 @@ export function routeTask(ctx: RoutingContext): RouteDecision {
       channel: "alhacker-mcp",
       reason: ctx.openCodeAvailable
         ? "Complex coding task detected, but no isolated delegation workspace selected; routing to ALHACKER Harness."
-        : "OpenCode specialist unavailable; routing coding task to ALHACKER Harness.",
+        : "Smart Agent specialist unavailable; routing coding task to ALHACKER Harness.",
       uncertain: true,
       requiresWritableWorkspace: true,
     };

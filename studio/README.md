@@ -1,6 +1,6 @@
 # ALHACKER Studio
 
-Professional web interface and lightweight orchestration layer built inside `studio/` on top of the existing **ALHACKER HARNESS** (`alhacker`), with optional **OpenCode** specialist delegation for complex multi-file coding tasks.
+Professional web interface and lightweight orchestration layer built inside `studio/` on top of the existing **ALHACKER HARNESS** (`alhacker`), with optional **Smart Agent** specialist delegation for complex multi-file coding tasks.
 
 ## Architecture Overview
 
@@ -12,11 +12,11 @@ Studio Backend (Bun + Hono + Zod + @modelcontextprotocol/sdk · 127.0.0.1:7420)
    ├── Lightweight Deterministic Router (backend/router.ts)
    ├── ALHACKER MCP Adapter (backend/adapters/alhacker.ts -> http://127.0.0.1:7410/mcp)
    ├── Local Operator Adapter (backend/adapters/local-operator.ts -> CLI / personal read-only)
-   └── OpenCode Specialist Adapter (backend/adapters/opencode.ts -> isolated workspaces only)
+   └── Smart Agent Specialist Adapter (isolated workspaces only)
 ```
 
-- **Studio SQLite (`studio/.studio-data/studio.sqlite`):** Stores only Studio conversations, delegated OpenCode jobs/events, local UI notifications, authorized demo workspace list, and Studio preferences. It never reads or writes `~/.alhacker/alhacker.sqlite`.
-- **Security:** Binds to `127.0.0.1`, validates Host/Origin, enforces `HttpOnly; SameSite=Strict` session cookies + `X-Studio-CSRF` or Bearer token auth, keeps `ALHACKER_MCP_TOKEN` strictly on the backend, requires explicit human confirmation before operator approvals, and blocks OpenCode from writing inside the `alhacker-harness` repository.
+- **Studio SQLite (`studio/.studio-data/studio.sqlite`):** Stores only Studio conversations, delegated Smart Agent jobs/events, local UI notifications, authorized demo workspace list, and Studio preferences. It never reads or writes `~/.alhacker/alhacker.sqlite`.
+- **Security:** Binds to `127.0.0.1`, validates Host/Origin, enforces `HttpOnly; SameSite=Strict` session cookies + `X-Studio-CSRF` or Bearer token auth, keeps `ALHACKER_MCP_TOKEN` strictly on the backend, requires explicit human confirmation before operator approvals, and blocks the Smart Agent specialist from writing inside the `alhacker-harness` repository.
 
 ## Installation
 
@@ -64,13 +64,13 @@ bun run dev
 ```
 Open `http://127.0.0.1:5173/#token=...` printed at startup.
 
-## Execution Modes (`Auto` / `ALHACKER Native` / `OpenCode`)
+## Execution Modes (`Auto` / `ALHACKER Native` / `Smart Agent`)
 - **Auto:** Deterministic zero-LLM router:
   - Host info (`"Tell me about my computer."`) -> `ALHACKER Personal` (`alhacker-local`, read-only `--mode plan`)
   - Memory, folders, files, simple coding, and all automations -> `ALHACKER Daemon MCP`
-  - Complex app generation / multi-file refactors / full test suites -> `OpenCode Specialist` (scoped via `OPENCODE_PERMISSION` to an isolated non-harness workspace)
+  - Complex app generation / multi-file refactors / full test suites -> `Smart Agent Specialist` (scoped to an isolated non-harness workspace)
 - **ALHACKER Native:** Always executes through ALHACKER.
-- **OpenCode:** Delegates coding work directly to the installed `opencode` binary (`opencode v2.4.6`).
+- **Smart Agent:** Delegates complex coding work to the configured Smart Agent specialist.
 
 ## Native Xiaozhi WebSocket MCP Integration
 - Studio includes a native TypeScript/Bun outbound WebSocket MCP bridge (`backend/integrations/xiaozhi/`) connecting `alhacker mcp serve` directly to Xiaozhi Cloud (`wss://...`) with **no external Python bridge required**.
@@ -92,5 +92,5 @@ bun test
 
 ## Troubleshooting
 - **`Daemon Offline` / `MCP Disconnected`:** Ensure `bun run src/cli/index.ts daemon start --port 7410 --schedules` is running, grant at least one project (`alhacker mcp clients grant studio <project>`), and click **Reconnect MCP** in the **MCP** tab.
-- **OpenCode blocked error:** OpenCode cannot target any directory inside `alhacker-harness`. Use **Projects -> OpenCode Isolated Demo Workspaces -> Create** to create an isolated workspace under `~/.alhacker-studio/workspaces/`.
+- **Smart Agent blocked error:** The specialist cannot target any directory inside `alhacker-harness`. Use **Projects -> Smart Agent Isolated Demo Workspaces -> Create** to create an isolated workspace under `~/.alhacker-studio/workspaces/`.
 - **Automation tools missing:** Restart daemon using `bun run src/cli/index.ts daemon start --port 7410 --schedules` so all `16` MCP tools are advertised.

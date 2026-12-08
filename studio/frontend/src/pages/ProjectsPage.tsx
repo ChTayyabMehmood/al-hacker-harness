@@ -39,7 +39,7 @@ export function ProjectsPage({
       });
       setDemoName("");
       onSelectWorkspacePath(res.workspace.path);
-      setMsg(`Created isolated OpenCode workspace: ${res.workspace.path}`);
+      setMsg(`Created isolated Smart Agent workspace: ${res.workspace.path}`);
       await onRefresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -76,7 +76,7 @@ export function ProjectsPage({
       <div>
         <h1 className="text-lg font-semibold text-[#e9e5dd]">Projects & Workspaces</h1>
         <p className="text-xs text-[#94908a]">
-          Harness projects govern native persistent tasks & automations. Studio Demo workspaces isolate OpenCode outside alhacker-harness.
+          Harness projects govern native persistent tasks & automations. Studio Demo workspaces isolate Smart Agent coding jobs outside alhacker-harness.
         </p>
       </div>
 
@@ -185,7 +185,7 @@ export function ProjectsPage({
         {/* Studio Isolated Demo Workspaces */}
         <section className="space-y-3 rounded-lg border border-[#2b2b33] bg-[#202027] p-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#e9e5dd]">OpenCode Isolated Demo Workspaces</h2>
+            <h2 className="text-sm font-semibold text-[#e9e5dd]">Smart Agent Isolated Demo Workspaces</h2>
             <span className="font-mono text-[11px] text-[#7d9bb5]">Safe non-harness dirs</span>
           </div>
           <div className="space-y-2">

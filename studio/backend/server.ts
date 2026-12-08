@@ -55,8 +55,8 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
       mcpToolCount: mcpStatus.tools.length,
       xiaozhiState: xzStatus.state,
       xiaozhiReady: xzStatus.ready,
-      openCodeAvailable: ocStatus.available,
-      openCodeVersion: ocStatus.version ?? null,
+      smartAgentAvailable: ocStatus.available,
+      smartAgentVersion: ocStatus.version?.replace(/^opencode\s*/i, "") ?? null,
     });
   });
 
@@ -133,7 +133,10 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
   app.get("/api/conversations/:id", (c) => {
     const conv = orchestrator.db.getConversation(c.req.param("id"));
     if (!conv) return c.json({ ok: false, error: "Conversation not found" }, 404);
-    const messages = orchestrator.db.getMessages(conv.id);
+    const messages = orchestrator.db.getMessages(conv.id).map((message) => ({
+      ...message,
+      text: message.text.replace(/OpenCode/gi, "Smart Agent"),
+    }));
     return c.json({ conversation: conv, messages });
   });
 
@@ -529,12 +532,12 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
           "Persistent Project Memory",
         ],
       },
-      opencode: {
-        name: "OpenCode Specialist",
+      smartAgent: {
+        name: "Smart Agent",
         available: ocAvail.available,
-        version: ocAvail.version ?? null,
-        binPath: ocAvail.binPath ?? null,
-        error: ocAvail.error ?? null,
+        version: ocAvail.version?.replace(/^opencode\s*/i, "") ?? null,
+        binPath: ocAvail.binPath ? "managed" : null,
+        error: ocAvail.error?.replace(/OpenCode/gi, "Smart Agent") ?? null,
         activeJobs: activeOc,
         capabilities: [
           "Multi-file application generation",
@@ -692,7 +695,7 @@ export function createStudioApp(deps: StudioServerDeps): Hono {
         localOutputTokens: localOutput || null,
         modelSteps: nativeSteps,
       },
-      opencode: ocTotals,
+      smartAgent: ocTotals,
       totalElapsedMs: totalDurationMs,
       tasks: tasks.slice(0, 25),
     });

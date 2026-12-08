@@ -330,7 +330,7 @@ export class StudioOrchestrator {
       status: task.status,
       text:
         task.status === "running" || task.status === "queued"
-          ? `Working via **${route.engine === "opencode" ? "OpenCode Specialist" : "ALHACKER Harness"}**...`
+          ? `Working via **${route.engine === "opencode" ? "Smart Agent" : "ALHACKER Harness"}**...`
           : (task.result?.summary ?? "Task queued."),
       metadata: { route },
     });
@@ -561,9 +561,12 @@ export class StudioOrchestrator {
       harnessNotes = [];
     }
     const localNotes = this.db.listLocalNotifications(markRead);
-    return [...harnessNotes, ...localNotes].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
-    );
+    return [...harnessNotes, ...localNotes]
+      .map((note) => ({
+        ...note,
+        message: (note.message ?? "").replace(/OpenCode/gi, "Smart Agent"),
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   stop(): void {

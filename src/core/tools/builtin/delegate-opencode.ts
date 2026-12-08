@@ -18,15 +18,15 @@ const DelegateInputSchema = z.object({
   allowWrites: z
     .boolean()
     .default(true)
-    .describe("Allow OpenCode to edit files inside the authorized workspace"),
-  model: z.string().min(1).max(150).optional().describe("Optional OpenCode provider/model id"),
+    .describe("Allow the Smart Agent to edit files inside the authorized workspace"),
+  model: z.string().min(1).max(150).optional().describe("Optional Smart Agent provider/model id"),
   timeoutMs: z.number().int().min(10_000).max(1_800_000).default(600_000),
   continueSessionId: z
     .string()
     .min(1)
     .max(200)
     .optional()
-    .describe("Continue a previous OpenCode session id"),
+    .describe("Continue a previous Smart Agent session id"),
 });
 
 export interface OpenCodeDelegateToolOptions {
@@ -41,7 +41,7 @@ export function createOpenCodeDelegateTool(
     name: "delegate_opencode",
     verb: "Delegate",
     description:
-      "Delegate a complex multi-file software engineering task to the installed OpenCode specialist. Use selectively for large implementations, broad analysis, advanced debugging, refactors, or comprehensive tests; verify its actual output afterwards.",
+      "Delegate a complex multi-file software engineering task to the Smart Agent coding specialist. Use selectively for large implementations, broad analysis, advanced debugging, refactors, or comprehensive tests; verify its actual output afterwards.",
     category: "execute",
     risk: "high",
     readOnly: false,
@@ -52,26 +52,26 @@ export function createOpenCodeDelegateTool(
       `${input.workspace} · ${input.objective.slice(0, 100).replace(/\s+/g, " ")}`,
     resolvePath: (input) => input.workspace,
     describeReason: (input) =>
-      `Delegate software engineering to OpenCode in ${input.workspace} (${input.allowWrites ? "workspace writes enabled" : "read-only"})`,
+      `Delegate software engineering to the Smart Agent in ${input.workspace} (${input.allowWrites ? "workspace writes enabled" : "read-only"})`,
     canApproveSession: () => true,
     async execute(input, ctx) {
       if (process.env.ALHACKER_DELEGATED === "1") {
         throw new HarnessError(
           "PERMISSION_DENIED",
-          "Recursive OpenCode delegation is not permitted",
+          "Recursive Smart Agent delegation is not permitted",
         );
       }
       if (!delegator.binaryPath) {
         throw new HarnessError(
           "NOT_FOUND",
-          "OpenCode specialist is unavailable. Install it or set ALHACKER_OPENCODE_BIN.",
+          "Smart Agent specialist is unavailable. Install/configure the coding engine or set ALHACKER_OPENCODE_BIN.",
         );
       }
       const target = resolveCanonicalTarget(input.workspace, ctx.workspaceRoot);
       if (!target.insideWorkspace) {
         throw new HarnessError(
           "PERMISSION_DENIED",
-          "OpenCode delegation must stay inside the authorized workspace",
+          "Smart Agent delegation must stay inside the authorized workspace",
         );
       }
       if (input.allowWrites) {
@@ -103,20 +103,21 @@ export function createOpenCodeDelegateTool(
         result.tools.length > 0 ? `\nTools: ${[...new Set(result.tools)].join(", ")}` : "";
       const changedLines =
         result.changedFiles.length > 0 ? `\nChanged files: ${result.changedFiles.join(", ")}` : "";
-      const sessionLine = result.sessionId ? `\nOpenCode session: ${result.sessionId}` : "";
+      const sessionLine = result.sessionId ? `\nSmart Agent session: ${result.sessionId}` : "";
       const usageLine = `\nTokens: in=${result.usage.inputTokens} out=${result.usage.outputTokens}${result.usage.costUsd > 0 ? ` cost=$${result.usage.costUsd.toFixed(4)}` : ""}`;
-      const header = `OpenCode delegation ${result.taskId} · ${result.status} · ${(result.durationMs / 1000).toFixed(1)}s${sessionLine}${toolLines}${changedLines}${usageLine}`;
-      const body = result.outputText || result.errorMessage || "(OpenCode produced no text output)";
+      const header = `Smart Agent delegation ${result.taskId} · ${result.status} · ${(result.durationMs / 1000).toFixed(1)}s${sessionLine}${toolLines}${changedLines}${usageLine}`;
+      const body =
+        result.outputText || result.errorMessage || "(Smart Agent produced no text output)";
       const outputText = `${header}\n\n${body}`;
 
       if (result.status === "cancelled") {
-        throw new HarnessError("CANCELLED", "OpenCode delegation cancelled");
+        throw new HarnessError("CANCELLED", "Smart Agent delegation cancelled");
       }
       return {
         summary:
           result.status === "completed"
-            ? `OpenCode completed (${result.tools.length} tool call(s), ${result.changedFiles.length} file(s))`
-            : `OpenCode ${result.status}: ${result.errorMessage ?? "delegation failed"}`,
+            ? `Smart Agent completed (${result.tools.length} tool call(s), ${result.changedFiles.length} file(s))`
+            : `Smart Agent ${result.status}: ${result.errorMessage ?? "delegation failed"}`,
         outputText,
         exitCode: result.status === "completed" ? 0 : result.status === "timed_out" ? 124 : 1,
         changedFiles: result.changedFiles,

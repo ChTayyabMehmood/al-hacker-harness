@@ -201,7 +201,7 @@ export function AssistantPage(props: {
                   <span>ALHACKER Studio</span>
                 </div>
                 <p className="text-sm text-[#94908a]">
-                  Unified assistant workspace connected to ALHACKER Harness and the OpenCode coding specialist.
+                  Unified assistant workspace connected to ALHACKER Harness and the Smart Agent coding specialist.
                 </p>
               </div>
 
@@ -251,7 +251,7 @@ export function AssistantPage(props: {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-[#e9e5dd]">
-                        {msg.engine === "opencode" ? "✻ OpenCode Specialist" : "✻ ALHACKER"}
+                        {msg.engine === "opencode" ? "✻ Smart Agent" : "✻ ALHACKER"}
                       </span>
                       {msg.engine && <EngineBadge engine={msg.engine} />}
                       {status && <StatusBadge status={status} />}
@@ -429,7 +429,7 @@ export function AssistantPage(props: {
                       : "text-[#94908a] hover:text-[#e9e5dd]"
                   }`}
                 >
-                  {choice === "alhacker" ? "ALHACKER Native" : choice === "opencode" ? "OpenCode" : "Auto"}
+                  {choice === "alhacker" ? "ALHACKER Native" : choice === "opencode" ? "Smart Agent" : "Auto"}
                 </button>
               ))}
             </div>
@@ -447,7 +447,7 @@ export function AssistantPage(props: {
 
           {engine === "opencode" && routePreview && routePreview.engine !== "opencode" && (
             <div className="rounded border border-[#d9b26a]/40 bg-[#d9b26a]/10 px-3 py-1.5 text-xs text-[#d9b26a]">
-              OpenCode is a coding specialist. This task will run on the local ALHACKER
+              Smart Agent is reserved for coding work. This task will run on the local ALHACKER
               runtime with browser, MCP and system tools.
             </div>
           )}
@@ -465,7 +465,7 @@ export function AssistantPage(props: {
                   void handleSubmit();
                 }
               }}
-              placeholder="Ask ALHACKER or delegate coding to OpenCode… (Enter to submit, Shift+Enter for newline)"
+              placeholder="Ask ALHACKER or delegate coding to Smart Agent… (Enter to submit, Shift+Enter for newline)"
               className="max-h-40 min-h-[40px] flex-1 resize-y bg-transparent py-1 text-sm text-[#e9e5dd] placeholder-[#625f5a] focus:outline-none disabled:opacity-60"
             />
             <button

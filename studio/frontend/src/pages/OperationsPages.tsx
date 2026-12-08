@@ -193,7 +193,7 @@ export function AgentsPage() {
       activeTasks: number;
       capabilities: string[];
     };
-    opencode?: {
+    smartAgent?: {
       name: string;
       available: boolean;
       version: string | null;
@@ -212,7 +212,7 @@ export function AgentsPage() {
     <div className="space-y-4 p-6 overflow-y-auto h-full">
       <div>
         <h1 className="text-lg font-semibold text-[#e9e5dd]">Execution Agents</h1>
-        <p className="text-xs text-[#94908a]">Primary ALHACKER HARNESS runtime and optional OpenCode specialist.</p>
+        <p className="text-xs text-[#94908a]">Primary ALHACKER HARNESS runtime with the optional Smart Agent coding specialist.</p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -243,18 +243,18 @@ export function AgentsPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#e9e5dd]">
               <Cpu className="h-4 w-4 text-[#7d9bb5]" />
-              <span>{data.opencode?.name ?? "OpenCode Specialist"}</span>
+              <span>{data.smartAgent?.name ?? "Smart Agent"}</span>
             </div>
-            <StatusBadge status={data.opencode?.available ? "active" : "unavailable"} />
+            <StatusBadge status={data.smartAgent?.available ? "active" : "unavailable"} />
           </div>
           <div className="space-y-1 text-[#94908a]">
-            <div>Installed version: <span className="font-mono text-[#e9e5dd]">{data.opencode?.version ?? "not detected"}</span></div>
-            <div>Binary: <span className="font-mono text-[#7d9bb5]">{data.opencode?.binPath ?? "-"}</span></div>
-            <div>Active delegated jobs: <span className="font-mono text-[#e9e5dd]">{data.opencode?.activeJobs ?? 0}</span></div>
-            {data.opencode?.error && <div className="text-[#d97a7a]">{data.opencode.error}</div>}
+            <div>Installed version: <span className="font-mono text-[#e9e5dd]">{data.smartAgent?.version ?? "not detected"}</span></div>
+            <div>Binary: <span className="font-mono text-[#7d9bb5]">{data.smartAgent?.binPath ?? "-"}</span></div>
+            <div>Active delegated jobs: <span className="font-mono text-[#e9e5dd]">{data.smartAgent?.activeJobs ?? 0}</span></div>
+            {data.smartAgent?.error && <div className="text-[#d97a7a]">{data.smartAgent.error}</div>}
           </div>
           <ul className="space-y-1 border-t border-[#2b2b33] pt-2.5 text-[#e9e5dd]">
-            {(data.opencode?.capabilities ?? []).map((cap) => (
+            {(data.smartAgent?.capabilities ?? []).map((cap) => (
               <li key={cap}>• {cap}</li>
             ))}
           </ul>
@@ -494,7 +494,7 @@ export function UsagePage() {
       localOutputTokens: number | null;
       modelSteps: number;
     };
-    opencode: {
+    smartAgent: {
       jobs: number;
       input: number;
       output: number;
@@ -527,11 +527,11 @@ export function UsagePage() {
           </div>
 
           <div className="rounded-lg border border-[#2b2b33] bg-[#202027] p-4 space-y-1.5 text-xs">
-            <div className="font-semibold text-[#7d9bb5]">OpenCode Specialist</div>
-            <div>Delegated jobs: <span className="font-mono text-[#e9e5dd]">{usage.opencode.jobs}</span></div>
-            <div>Input / Output: <span className="font-mono text-[#e9e5dd]">{usage.opencode.input} / {usage.opencode.output}</span></div>
-            <div>Cached Read / Reasoning: <span className="font-mono text-[#e9e5dd]">{usage.opencode.cacheRead} / {usage.opencode.reasoning}</span></div>
-            <div>Reported cost USD: <span className="font-mono text-[#e9e5dd]">{usage.opencode.costUsd.toFixed(6)}</span></div>
+            <div className="font-semibold text-[#7d9bb5]">Smart Agent</div>
+            <div>Delegated jobs: <span className="font-mono text-[#e9e5dd]">{usage.smartAgent.jobs}</span></div>
+            <div>Input / Output: <span className="font-mono text-[#e9e5dd]">{usage.smartAgent.input} / {usage.smartAgent.output}</span></div>
+            <div>Cached Read / Reasoning: <span className="font-mono text-[#e9e5dd]">{usage.smartAgent.cacheRead} / {usage.smartAgent.reasoning}</span></div>
+            <div>Reported cost USD: <span className="font-mono text-[#e9e5dd]">{usage.smartAgent.costUsd.toFixed(6)}</span></div>
           </div>
         </div>
       )}
@@ -593,7 +593,7 @@ export function SettingsPage({
           >
             <option value="auto">Auto (Intelligent Router)</option>
             <option value="alhacker">ALHACKER Harness</option>
-            <option value="opencode">OpenCode Specialist</option>
+            <option value="opencode">Smart Agent</option>
           </select>
         </label>
 
@@ -604,7 +604,7 @@ export function SettingsPage({
             onChange={(e) => setAllowWrites(e.target.checked)}
             className="accent-[#d9a05b]"
           />
-          <span>Allow OpenCode workspace writes inside isolated demo workspaces (non-harness only)</span>
+          <span>Allow Smart Agent workspace writes inside isolated demo workspaces (non-harness only)</span>
         </label>
 
         <div className="flex items-center gap-3 pt-2">

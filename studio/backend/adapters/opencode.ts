@@ -45,7 +45,7 @@ export class OpenCodeAdapter {
     continueSessionId?: string;
   }): Promise<StudioTaskRecord> {
     if (!this.delegator.binaryPath) {
-      throw new Error("OpenCode specialist binary is not installed or unavailable.");
+      throw new Error("Smart Agent engine is not installed or unavailable.");
     }
     const canonicalWs = this.security.validateDelegatedWorkspace(
       input.workspacePath,
@@ -127,7 +127,7 @@ export class OpenCodeAdapter {
       signal,
       onStart: (pid) => {
         this.db.updateDelegatedJob(jobId, { status: "running", pid });
-        this.db.appendDelegatedEvent(jobId, "started", `OpenCode started (pid=${pid})`);
+        this.db.appendDelegatedEvent(jobId, "started", `Smart Agent started (pid=${pid})`);
         this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "running" });
       },
       onProgress: (event) => {
@@ -176,7 +176,7 @@ export class OpenCodeAdapter {
     if (result.status === "completed") {
       this.db.updateDelegatedJob(jobId, {
         status: "completed",
-        resultText: finalText || "(OpenCode finished with no text summary)",
+        resultText: finalText || "(Smart Agent finished with no text summary)",
         tools: toolsCalled,
         changedFiles,
         tokens: tokenTotal,
@@ -199,7 +199,7 @@ export class OpenCodeAdapter {
       });
       this.db.addLocalNotification({
         outcome: "completed",
-        message: `OpenCode job ${jobId} completed.`,
+        message: `Smart Agent job ${jobId} completed.`,
         project: workspaceRoot,
       });
       this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "completed" });
@@ -209,7 +209,7 @@ export class OpenCodeAdapter {
     const status = result.status === "cancelled" ? "cancelled" : "failed";
     const finalErr = this.security.redact(
       sanitizeTerminalText(
-        result.errorMessage ?? `OpenCode ${result.status} (exit ${result.exitCode})`,
+        (result.errorMessage ?? `Smart Agent ${result.status} (exit ${result.exitCode})`).replace(/OpenCode/gi, "Smart Agent"),
       ),
     );
     this.db.updateDelegatedJob(jobId, {
@@ -225,13 +225,13 @@ export class OpenCodeAdapter {
     this.db.appendDelegatedEvent(jobId, status, finalErr);
     this.db.updateMessageByTaskId(jobId, {
       status,
-      text: status === "cancelled" ? "Delegated OpenCode execution cancelled by user." : finalErr,
+      text: status === "cancelled" ? "Delegated Smart Agent execution cancelled by user." : finalErr,
       metadata: { error: finalErr, toolsCalled, tokens: tokenTotal },
     });
     if (status === "failed") {
       this.db.addLocalNotification({
         outcome: "failed",
-        message: `OpenCode job ${jobId} failed: ${finalErr}`,
+        message: `Smart Agent job ${jobId} failed: ${finalErr}`,
         project: workspaceRoot,
       });
     }
@@ -261,7 +261,7 @@ export class OpenCodeAdapter {
     this.db.appendDelegatedEvent(jobId, "cancelled", "Cancelled by user");
     this.db.updateMessageByTaskId(jobId, {
       status: "cancelled",
-      text: existing.result?.summary || "Delegated OpenCode execution cancelled by user.",
+      text: existing.result?.summary || "Delegated Smart Agent execution cancelled by user.",
     });
     this.controllers.get(jobId)?.abort();
     this.emitEvent("task.updated", { taskId: jobId, engine: "opencode", status: "cancelled" });

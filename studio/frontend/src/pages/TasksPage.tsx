@@ -60,7 +60,7 @@ export function TasksPage({
         <div>
           <h1 className="text-lg font-semibold text-[#e9e5dd]">Tasks</h1>
           <p className="text-xs text-[#94908a]">
-            Unified queue across ALHACKER daemon tasks, local runs, and isolated OpenCode jobs.
+            Unified queue across ALHACKER daemon tasks, local runs, and isolated Smart Agent jobs.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -74,7 +74,7 @@ export function TasksPage({
                   filter === f ? "bg-[#d9a05b]/20 text-[#d9a05b]" : "text-[#94908a] hover:text-[#e9e5dd]"
                 }`}
               >
-                {f.replace("_", " ")}
+                {f === "opencode" ? "Smart Agent" : f.replace("_", " ")}
               </button>
             ))}
           </div>
@@ -150,7 +150,16 @@ export function TasksPage({
               {loadingDetail && <div className="text-xs text-[#94908a]">Loading full task record…</div>}
               <div className="space-y-1 text-xs text-[#94908a]">
                 <div>
-                  Engine: <span className="text-[#e9e5dd]">{inspected.source}</span>
+                  Engine:{" "}
+                  <span className="text-[#e9e5dd]">
+                    {inspected.source === "opencode"
+                      ? "Smart Agent"
+                      : inspected.source === "alhacker-local"
+                        ? "ALHACKER Local"
+                        : inspected.source === "alhacker-mcp"
+                          ? "ALHACKER Daemon"
+                          : inspected.source}
+                  </span>
                 </div>
                 {inspected.workspacePath && (
                   <div className="font-mono text-[11px] text-[#7d9bb5]">WS: {inspected.workspacePath}</div>

@@ -83,7 +83,7 @@ export function App() {
 
   const [health, setHealth] = useState<{
     mcpConnected?: boolean;
-    openCodeAvailable?: boolean;
+    smartAgentAvailable?: boolean;
     xiaozhiState?: string;
     xiaozhiReady?: boolean;
   }>({});
@@ -402,8 +402,8 @@ export function App() {
             {!collapsed && <span>{health.mcpConnected ? "Daemon MCP Ready" : "Daemon Offline"}</span>}
           </div>
           <div className="mt-1 flex items-center gap-2">
-            <span className={`h-2 w-2 rounded-full ${health.openCodeAvailable ? "bg-[#7d9bb5]" : "bg-[#625f5a]"}`} />
-            {!collapsed && <span>{health.openCodeAvailable ? "OpenCode Ready" : "OpenCode N/A"}</span>}
+            <span className={`h-2 w-2 rounded-full ${health.smartAgentAvailable ? "bg-[#7d9bb5]" : "bg-[#625f5a]"}`} />
+            {!collapsed && <span>{health.smartAgentAvailable ? "Smart Agent Ready" : "Smart Agent N/A"}</span>}
           </div>
           {health.xiaozhiState && health.xiaozhiState !== "not_configured" && (
             <div className="mt-1 flex items-center gap-2">

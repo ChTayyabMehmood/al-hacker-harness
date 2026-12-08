@@ -254,11 +254,11 @@ function AssistantTurnBlock({
       {turn.delegation && (
         <box style={{ flexDirection: "column", marginTop: 1 }}>
           <text style={{ fg: theme.brand.accent }}>
-            {`${glyphs.assistant} Specialist · OpenCode · ${turn.delegation.status}`}
+            {`${glyphs.assistant} Smart Agent · ${turn.delegation.status}`}
           </text>
           {turn.delegation.lines.slice(-10).map((line) => (
             <text key={line} style={{ fg: theme.text.secondary }}>
-              {`  [OpenCode] ${line.slice(0, 180)}`}
+              {`  [Smart Agent] ${line.slice(0, 180)}`}
             </text>
           ))}
         </box>

@@ -21,7 +21,7 @@ export const UNIFIED_PROFILE: AgentProfile = {
   id: "unified",
   displayName: "ALHACKER",
   description:
-    "Unified execution agent: coding, terminal, files, apps, browser, media, web, documents, memory, schedules, automation, MCP, skills, subagents and OpenCode delegation.",
+    "Unified execution agent: coding, terminal, files, apps, browser, media, web, documents, memory, schedules, automation, MCP, skills, subagents and Smart Agent delegation.",
   systemPrompt(mode) {
     return buildUnifiedSystemPrompt(mode);
   },

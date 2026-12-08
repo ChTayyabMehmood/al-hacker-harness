@@ -281,7 +281,7 @@ export class StudioSecurity {
     const canonicalHarnessRoot = realpathSync(this.harnessRoot);
     if (isPathInsideOrSame(canonical, canonicalHarnessRoot)) {
       throw new Error(
-        "Delegated agents (OpenCode) are blocked from modifying the ALHACKER HARNESS repository. Select or create an isolated demonstration workspace.",
+        "Delegated Smart Agent workers are blocked from modifying the ALHACKER HARNESS repository. Select or create an isolated demonstration workspace.",
       );
     }
     const isExplicitlyAllowed = allowedDemoRoots.some((root) => {

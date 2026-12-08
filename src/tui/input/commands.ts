@@ -7,6 +7,8 @@ export type CanonicalSlashCommand =
   | "/disconnect"
   | "/models"
   | "/agents"
+  | "/coding"
+  | "/personal"
   | "/plan"
   | "/build"
   | "/new"
@@ -64,6 +66,18 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
     command: "/agents",
     aliases: ["/agent"],
     description: "Switch agent profile (Coding / Personal)",
+    available: true,
+  },
+  {
+    command: "/coding",
+    aliases: [],
+    description: "Switch active session to Coding profile",
+    available: true,
+  },
+  {
+    command: "/personal",
+    aliases: [],
+    description: "Switch active session to Personal profile",
     available: true,
   },
   {

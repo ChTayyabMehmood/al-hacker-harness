@@ -86,7 +86,13 @@ import {
   systemInfoTool,
   webFetchTool,
 } from "./tools/builtin/personal-info.ts";
-import { launchAppTool, processKillTool, processListTool } from "./tools/builtin/personal-ops.ts";
+import {
+  launchAppTool,
+  mediaControlTool,
+  openUrlTool,
+  processKillTool,
+  processListTool,
+} from "./tools/builtin/personal-ops.ts";
 import { docCreateTool, docInspectTool } from "./tools/builtin/personal-docs.ts";
 import { createMcpResourceTools } from "./tools/builtin/mcp-tools.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
@@ -247,7 +253,11 @@ export class HarnessRuntime {
       this.tools.register(todoTool);
       this.tools.register(askUserTool);
       this.tools.register(createSkillTool(this.skills));
-      this.tools.register(createDiscoverToolsTool(this.tools));
+      this.tools.register(
+        createDiscoverToolsTool(this.tools, (query) =>
+          this.mcp.connectMatchingTrustedServers(query, this.tools),
+        ),
+      );
       this.tools.register(createReadArtifactTool(this.artifactStore));
       this.tools.register(mkdirTool);
       this.tools.register(moveTool);
@@ -262,7 +272,9 @@ export class HarnessRuntime {
       this.tools.register(createWebSearchTool(this.config));
       this.tools.register(processListTool);
       this.tools.register(processKillTool);
+      this.tools.register(openUrlTool);
       this.tools.register(launchAppTool);
+      this.tools.register(mediaControlTool);
       this.tools.register(docInspectTool);
       this.tools.register(docCreateTool);
       this.tools.register(createMemorySearchTool(this.memory));
@@ -431,6 +443,7 @@ export class HarnessRuntime {
         .map((fb) => ({ provider: this.providers.get(fb.providerId), modelId: fb.modelId }));
       const runArtifacts =
         this.artifacts ?? this.artifactStore.forSession(session.id, runId, knownSecrets);
+      const sysMetrics = { agentsMdTokens: 0, skillsTokens: 0, memoryTokens: 0 };
       const result = await executeAgentRun({
         sessionId: session.id,
         runId,
@@ -452,8 +465,23 @@ export class HarnessRuntime {
         artifacts: runArtifacts,
         approvalHandler,
         signal: controller.signal,
+        getExtendedToolsHint: ({ sessionId: sid, profile: prof, mode: m }) =>
+          this.tools.formatExtendedCatalogHint(
+            prof,
+            m,
+            sid,
+            this.mcp.listTrustedConfiguredUnconnectedNames(),
+          ),
         buildSystemContext:
-          options.buildSystemContext ?? ((ctxParams) => this.context.buildSystemContext(ctxParams)),
+          options.buildSystemContext ??
+          ((ctxParams) => {
+            const built = this.context.buildSystemContextWithMetrics(ctxParams);
+            sysMetrics.agentsMdTokens = built.agentsMdTokens;
+            sysMetrics.skillsTokens = built.skillsTokens;
+            sysMetrics.memoryTokens = built.memoryTokens;
+            return built.text;
+          }),
+        systemContextMetrics: sysMetrics,
         maybeCompactContext:
           options.maybeCompactContext ??
           (async (cmpParams) => {
@@ -618,6 +646,10 @@ export class HarnessRuntime {
 
   getUsage(sessionId: string) {
     return this.db.getSessionUsageTotals(sessionId);
+  }
+
+  listModelRequests(sessionId?: string, limit = 100) {
+    return this.db.listModelRequests(sessionId, limit);
   }
 
   listSkills(sessionId?: string, profile?: AgentProfileId): SkillEntry[] {

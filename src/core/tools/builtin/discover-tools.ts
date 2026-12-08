@@ -3,19 +3,22 @@ import type { ToolRegistry } from "../registry.ts";
 import type { ToolDefinition } from "../types.ts";
 
 const DiscoverToolsInputSchema = z.object({
-  query: z.string().min(1).describe("Keyword search or '*' to list non-core tools"),
-  activate: z.boolean().default(true).describe("Unlock matching tools for the active session"),
-  limit: z.number().int().min(1).max(30).default(12),
+  query: z.string().min(1).describe("Tool names, keyword (e.g. 'git playwright lsp task'), or '*'"),
+  activate: z.boolean().default(true).describe("Unlock matching tools in this session"),
+  limit: z.number().int().min(1).max(30).default(15),
 });
 
 export function createDiscoverToolsTool(
   registry: ToolRegistry,
+  onBeforeSearch?: (
+    query: string,
+  ) => Promise<Array<{ name: string; tools: string[]; error?: string }>>,
 ): ToolDefinition<z.infer<typeof DiscoverToolsInputSchema>> {
   return {
     name: "discover_tools",
     verb: "Discover",
     description:
-      "Search extended harness, LSP, Git, background-process, and MCP tools and optionally unlock them for this session.",
+      "Search and unlock extended tools (Git, LSP, background processes, Playwright/MCP, skills, subagents).",
     category: "read",
     risk: "low",
     readOnly: true,
@@ -25,8 +28,9 @@ export function createDiscoverToolsTool(
       return input.query;
     },
     async execute(input, ctx) {
+      const lazyMcpResults = onBeforeSearch ? await onBeforeSearch(input.query) : [];
       const matches = registry
-        .searchCatalog(ctx.profile, input.query, ctx.sessionId)
+        .searchCatalog(ctx.profile, input.query, ctx.sessionId, ctx.mode)
         .slice(0, input.limit);
       let unlockedNow: string[] = [];
       if (input.activate && matches.length > 0) {
@@ -37,9 +41,11 @@ export function createDiscoverToolsTool(
       }
 
       if (matches.length === 0) {
+        const mcpErrors = lazyMcpResults.filter((r) => r.error).map((r) => `${r.name}: ${r.error}`);
+        const extra = mcpErrors.length > 0 ? ` (${mcpErrors.join("; ")})` : "";
         return {
           summary: `0 tool matches for "${input.query}"`,
-          outputText: `No tools matched query "${input.query}".`,
+          outputText: `No tools matched query "${input.query}"${extra}.`,
         };
       }
 

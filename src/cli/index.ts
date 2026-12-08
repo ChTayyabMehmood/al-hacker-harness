@@ -695,6 +695,43 @@ mcpCmd
   });
 
 mcpCmd
+  .command("preset")
+  .description("Configure a built-in MCP server preset (requires --trusted to enable execution)")
+  .argument("<presetName>", "Preset name (playwright)")
+  .option("--headless", "Configure Playwright MCP to launch Chromium headlessly")
+  .option("--trusted", "Explicitly mark preset trusted for execution")
+  .action((presetName: string, opts: { headless?: boolean; trusted?: boolean }) => {
+    if (presetName !== "playwright") {
+      process.stderr.write(`Unknown MCP preset "${presetName}". Supported presets: playwright\n`);
+      process.exitCode = 2;
+      return;
+    }
+    const rt = new HarnessRuntime();
+    try {
+      const args = ["-y", "@playwright/mcp@latest", "--image-responses", "omit"];
+      if (opts.headless) args.push("--headless");
+      rt.saveAndRegisterMcpServer("playwright", {
+        transport: "stdio",
+        command: "npx",
+        args,
+        env: {},
+        headers: {},
+        allowInsecureHttp: false,
+        enabled: true,
+        trusted: Boolean(opts.trusted),
+        timeoutMs: 30_000,
+        startupTimeoutMs: 30_000,
+        source: "user",
+      });
+      process.stdout.write(
+        `Configured MCP preset "playwright" (headless=${Boolean(opts.headless)}, trusted=${Boolean(opts.trusted)}).\n`,
+      );
+    } finally {
+      rt.close();
+    }
+  });
+
+mcpCmd
   .command("auth")
   .description("Authenticate a remote OAuth MCP server")
   .argument("<name>", "MCP server name")

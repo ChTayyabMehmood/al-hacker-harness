@@ -3,7 +3,12 @@ import type { HarnessDatabase } from "../../infrastructure/database/sqlite.ts";
 import { HarnessError } from "../../shared/errors.ts";
 import { redactSecrets, sanitizeTerminalText } from "../../shared/sanitize.ts";
 import type { RuntimeEventDispatcher } from "../events/dispatcher.ts";
-import type { RunOutcomeKind, UsageSnapshot } from "../events/types.ts";
+import type {
+  ModelRequestUsageRecord,
+  RequestComponentTokens,
+  RunOutcomeKind,
+  UsageSnapshot,
+} from "../events/types.ts";
 import type { ApprovalHandler, ApprovalRecord } from "../permissions/types.ts";
 import {
   buildUserMessageContent,
@@ -17,7 +22,11 @@ import type {
   NormalizedMessagePart,
   ProviderFinishReason,
 } from "../providers/types.ts";
-import { UsageTracker, estimateTokenCount } from "../telemetry/usage.ts";
+import {
+  UsageTracker,
+  estimateTokenCount,
+  measureToolDefinitionsTokens,
+} from "../telemetry/usage.ts";
 import type { ArtifactStoreRef } from "../tools/types.ts";
 import type { DispatchedToolOutcome, ToolExecutor, ToolRegistry } from "../tools/registry.ts";
 import { SharedBudgetLedger } from "./budgets.ts";
@@ -49,13 +58,24 @@ export interface RunExecutionParams {
   depth?: number;
   budgetLedger?: SharedBudgetLedger;
   parentTaskId?: string;
+  getExtendedToolsHint?: (params: {
+    sessionId: string;
+    profile: AgentProfileId;
+    mode: CodingMode;
+  }) => string;
   buildSystemContext?: (params: {
     sessionId: string;
     workspaceRoot: string;
     profile: AgentProfileId;
     mode: CodingMode;
     prompt: string;
+    extendedToolsHint?: string;
   }) => Promise<string> | string;
+  systemContextMetrics?: {
+    agentsMdTokens: number;
+    skillsTokens: number;
+    memoryTokens: number;
+  };
   maybeCompactContext?: (params: {
     sessionId: string;
     runId: string;
@@ -80,10 +100,92 @@ export interface RunResult {
   elapsedMs: number;
   steps: number;
   usage: UsageSnapshot;
+  requestUsages?: ModelRequestUsageRecord[];
   verifiedWithCommands?: string[];
   errorCode?: string;
   errorMessage?: string;
   pendingApprovalId?: string;
+}
+
+function pruneStaleToolOutputsForModel(messages: NormalizedMessage[]): NormalizedMessage[] {
+  // Keep recent 6 messages untouched so the current turn never loses fresh tool output.
+  const recentCutoff = Math.max(0, messages.length - 6);
+  return messages.map((msg, idx) => {
+    if (idx >= recentCutoff || msg.role !== "tool" || !Array.isArray(msg.content)) {
+      return msg;
+    }
+    let changed = false;
+    const prunedParts = msg.content.map((part) => {
+      if (part.type === "tool-result" && part.outputText.length > 600) {
+        changed = true;
+        return {
+          ...part,
+          outputText: `${part.outputText.slice(0, 600)}\n[...pruned ${part.outputText.length} chars from earlier turn]`,
+        };
+      }
+      return part;
+    });
+    return changed ? { ...msg, content: prunedParts } : msg;
+  });
+}
+
+function computeMessageComponentTokens(
+  messages: NormalizedMessage[],
+  baseSystemTokens: number,
+  toolDefinitionsTokens: number,
+  toolCount: number,
+  metrics?: { agentsMdTokens: number; skillsTokens: number; memoryTokens: number },
+): RequestComponentTokens {
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i]?.role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  let historyMessagesTokens = 0;
+  let toolResultsTokens = 0;
+  let userPromptTokens = 0;
+
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i];
+    if (!m) continue;
+    const tok = estimateTokenCount(
+      typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+    );
+    if (m.role === "tool") {
+      toolResultsTokens += tok;
+    } else if (i === lastUserIdx) {
+      userPromptTokens += tok;
+    } else {
+      historyMessagesTokens += tok;
+    }
+  }
+
+  const agentsMdTokens = metrics?.agentsMdTokens ?? 0;
+  const skillsTokens = metrics?.skillsTokens ?? 0;
+  const memoryTokens = metrics?.memoryTokens ?? 0;
+
+  return {
+    systemPromptTokens: baseSystemTokens,
+    agentsMdTokens,
+    skillsTokens,
+    memoryTokens,
+    toolDefinitionsTokens,
+    toolCount,
+    historyMessagesTokens,
+    toolResultsTokens,
+    userPromptTokens,
+    estimatedTotalInputTokens:
+      baseSystemTokens +
+      agentsMdTokens +
+      skillsTokens +
+      memoryTokens +
+      toolDefinitionsTokens +
+      historyMessagesTokens +
+      toolResultsTokens +
+      userPromptTokens,
+  };
 }
 
 async function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
@@ -214,6 +316,7 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
       elapsedMs,
       steps: stepsExecuted,
       usage,
+      requestUsages: usageTracker.getRequests(),
       errorCode: extra?.errorCode,
       errorMessage: sanitizedError,
       pendingApprovalId: extra?.pendingApprovalId,
@@ -257,6 +360,13 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
 
     const profileDef = getAgentProfile(params.profile);
     const baseSystem = profileDef.systemPrompt(params.mode);
+    const extendedToolsHint = params.getExtendedToolsHint
+      ? params.getExtendedToolsHint({
+          sessionId: params.sessionId,
+          profile: params.profile,
+          mode: params.mode,
+        })
+      : params.registry.formatExtendedCatalogHint(params.profile, params.mode, params.sessionId);
     const extraSystem = params.buildSystemContext
       ? await params.buildSystemContext({
           sessionId: params.sessionId,
@@ -264,16 +374,22 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
           profile: params.profile,
           mode: params.mode,
           prompt: params.prompt,
+          extendedToolsHint: extendedToolsHint || undefined,
         })
       : "";
     const systemPrompt = extraSystem ? `${baseSystem}\n\n${extraSystem}` : baseSystem;
+    const baseSystemTokens = estimateTokenCount(baseSystem);
 
     let lastFailureSig = "";
     let consecutiveSameFailure = 0;
 
     while (true) {
       // Recompute tool specs per step so progressive tool discovery (`discover_tools`) unlocks tools for next step.
-      const toolSpecs = params.registry.toProviderSpecs(params.profile, params.sessionId);
+      const toolSpecs = params.registry.toProviderSpecs(
+        params.profile,
+        params.sessionId,
+        params.mode,
+      );
       if (params.signal.aborted) {
         return finalize("cancelled", "Task cancelled by user");
       }
@@ -420,10 +536,16 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
             );
           }
 
-          const providerMessages = sanitizeMessagesForProvider(
-            refreshedMessages,
-            activeProvider.id,
-            activeModelId,
+          const providerMessages = pruneStaleToolOutputsForModel(
+            sanitizeMessagesForProvider(refreshedMessages, activeProvider.id, activeModelId),
+          );
+          const toolDefsTokens = measureToolDefinitionsTokens(toolSpecs);
+          const reqBreakdown = computeMessageComponentTokens(
+            providerMessages,
+            baseSystemTokens,
+            toolDefsTokens,
+            toolSpecs.length,
+            params.systemContextMetrics,
           );
 
           const stream = activeProvider.stream(
@@ -471,19 +593,30 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
               finishReason = ev.finishReason;
               const prevTokens = usageTracker.getTotalTokens();
               const prevCost = usageTracker.getEstimatedCostUsd() ?? 0;
-              if (ev.usage) {
-                usageTracker.recordStep(ev.usage);
-              } else {
-                const estIn = estContextTokens;
-                const estOut = estimateTokenCount(stepText + stepReasoning);
-                usageTracker.recordStep({
-                  inputTokens: estIn,
-                  outputTokens: estOut,
-                  cachedInputTokens: 0,
-                  reasoningTokens: estimateTokenCount(stepReasoning),
-                  totalTokens: estIn + estOut,
-                  source: "estimated",
-                });
+              const stepUsage = ev.usage ?? {
+                inputTokens: reqBreakdown.estimatedTotalInputTokens,
+                outputTokens: estimateTokenCount(stepText + stepReasoning),
+                cachedInputTokens: 0,
+                reasoningTokens: estimateTokenCount(stepReasoning),
+                totalTokens:
+                  reqBreakdown.estimatedTotalInputTokens +
+                  estimateTokenCount(stepText + stepReasoning),
+                source: "estimated" as const,
+              };
+              usageTracker.recordStep(stepUsage, {
+                step: stepsExecuted,
+                attempt: attempt + 1,
+                providerId: activeProvider.id,
+                modelId: activeModelId,
+                breakdown: reqBreakdown,
+              });
+              const lastReq = usageTracker.getRequests().at(-1);
+              if (lastReq) {
+                try {
+                  params.db.recordModelRequest(params.sessionId, params.runId, lastReq);
+                } catch {
+                  // Never abort run if telemetry row insert hits transient error.
+                }
               }
               const nextTokens = usageTracker.getTotalTokens();
               const nextCost = usageTracker.getEstimatedCostUsd() ?? 0;

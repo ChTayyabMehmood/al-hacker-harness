@@ -652,6 +652,11 @@ export function OverlayHost({
           <text style={{ fg: theme.text.primary }}>
             {`requests   ${state.usage.apiRequestsTotal ?? 0} total · ${state.usage.apiRequestsFailed ?? 0} failed${state.usage.elapsedMs ? ` · ${Math.round(state.usage.elapsedMs / 1000)}s` : ""}`}
           </text>
+          {state.usage.lastRequestBreakdown && (
+            <text style={{ fg: theme.text.secondary }}>
+              {`breakdown  sys=${state.usage.lastRequestBreakdown.systemPromptTokens} agents=${state.usage.lastRequestBreakdown.agentsMdTokens} skills=${state.usage.lastRequestBreakdown.skillsTokens} tools(${state.usage.lastRequestBreakdown.toolCount})=${state.usage.lastRequestBreakdown.toolDefinitionsTokens} hist=${state.usage.lastRequestBreakdown.historyMessagesTokens} res=${state.usage.lastRequestBreakdown.toolResultsTokens}`}
+            </text>
+          )}
           <text style={{ fg: theme.text.primary }}>{`compacted  ${state.compactions} times`}</text>
           <text style={{ fg: theme.text.primary }}>
             {`cost       ${state.usage.estimatedCostUsd !== null ? `$${state.usage.estimatedCostUsd} USD` : "unavailable (model pricing unknown)"}`}
@@ -887,8 +892,9 @@ export function OverlayHost({
             Ctrl+T thinking · Ctrl+E tool detail · Ctrl+D diff · Ctrl+R sessions
           </text>
           <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            Commands: /connect /providers /disconnect /models /agents /plan /build /new /sessions
-            /skills /tools /mcp /context /compact /memory /permissions /stats /doctor /help /exit
+            Commands: /connect /providers /disconnect /models /agents /coding /personal /plan /build
+            /new /sessions /undo /fork /tasks /skills /commands /tools /mcp /context /compact
+            /memory /permissions /stats /doctor /help /exit
           </text>
         </box>
       )}

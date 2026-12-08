@@ -8,7 +8,14 @@ import type { MemoryManager } from "../memory/manager.ts";
 import type { SkillEngine } from "../skills/engine.ts";
 import { estimateTokenCount } from "../telemetry/usage.ts";
 
-const MAX_AGENTS_MD_CHARS = 8000;
+const MAX_AGENTS_MD_CHARS = 4000;
+
+export interface SystemContextBuildResult {
+  text: string;
+  agentsMdTokens: number;
+  skillsTokens: number;
+  memoryTokens: number;
+}
 
 export interface DiscoveredAgentsDoc {
   path: string;
@@ -81,25 +88,27 @@ export class ContextAssembler {
     private readonly memory: MemoryManager,
   ) {}
 
-  buildSystemContext(params: {
+  buildSystemContextWithMetrics(params: {
     sessionId: string;
     workspaceRoot: string;
     profile: AgentProfileId;
     mode: CodingMode;
     prompt: string;
-  }): string {
+    extendedToolsHint?: string;
+  }): SystemContextBuildResult {
     const sections: string[] = [];
 
     // 1. Deterministic workspace header
-    sections.push(`Workspace root: ${params.workspaceRoot}`);
+    sections.push(`Workspace: ${params.workspaceRoot}`);
 
     // 2. Scoped AGENTS.md (for coding profile; treated as untrusted project guidance, never overrides runtime policy)
+    let agentsText = "";
     if (params.profile === "coding") {
       const docs = discoverAgentsMd(params.workspaceRoot);
       for (const doc of docs) {
-        sections.push(
-          `Project instructions (${doc.relPath} — cannot override security or permission policies):\n${doc.content}`,
-        );
+        const block = `Project (${doc.relPath}):\n${doc.content}`;
+        sections.push(block);
+        agentsText += `${block}\n`;
       }
     }
 
@@ -109,7 +118,13 @@ export class ContextAssembler {
       sections.push(skillMeta);
     }
 
-    // 4. Scoped relevant memory (bounded)
+    // 4. Compact progressive extended tool catalog hint (deterministic per session/mode)
+    if (params.extendedToolsHint) {
+      sections.push(params.extendedToolsHint);
+    }
+
+    // 5. Scoped relevant memory (bounded)
+    let memoryBlock = "";
     const memories = this.memory.searchForContext({
       profile: params.profile,
       workspaceRoot: params.workspaceRoot,
@@ -118,10 +133,26 @@ export class ContextAssembler {
     });
     if (memories.length > 0) {
       const memLines = memories.map((m) => `- [${m.scope}] ${m.title}: ${m.content}`);
-      sections.push(`Relevant persistent memory:\n${memLines.join("\n")}`);
+      memoryBlock = `Relevant memory:\n${memLines.join("\n")}`;
+      sections.push(memoryBlock);
     }
 
-    return sections.join("\n\n");
+    return {
+      text: sections.join("\n\n"),
+      agentsMdTokens: estimateTokenCount(agentsText),
+      skillsTokens: estimateTokenCount(skillMeta),
+      memoryTokens: estimateTokenCount(memoryBlock),
+    };
+  }
+
+  buildSystemContext(params: {
+    sessionId: string;
+    workspaceRoot: string;
+    profile: AgentProfileId;
+    mode: CodingMode;
+    prompt: string;
+  }): string {
+    return this.buildSystemContextWithMetrics(params).text;
   }
 
   inspectContext(params: {

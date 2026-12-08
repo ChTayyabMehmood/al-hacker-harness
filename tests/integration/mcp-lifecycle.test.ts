@@ -352,4 +352,75 @@ await server.connect(new StdioServerTransport());
       "untrusted MCP server",
     );
   });
+
+  test("MCP supports lazy trusted discovery, instant abort cancellation, and reconnectServer recovery", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "alhacker-mcp-rec-"));
+    tempDirs.push(dir);
+    const serverScript = join(dir, "slow-mcp.ts");
+    writeFileSync(
+      serverScript,
+      `import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+
+const server = new Server({ name: "slow-mcp", version: "1.0.0" }, { capabilities: { tools: {} } });
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: [{
+    name: "slow_wait",
+    description: "Wait briefly unless cancelled",
+    inputSchema: { type: "object", properties: { ms: { type: "number" } }, required: ["ms"] },
+  }],
+}));
+server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  const ms = Number((req.params.arguments || {}).ms || 100);
+  await new Promise((r) => setTimeout(r, ms));
+  return { content: [{ type: "text", text: "done:" + ms }] };
+});
+await server.connect(new StdioServerTransport());
+`,
+      "utf8",
+    );
+
+    const mcp = new McpManager({
+      slowSrv: { transport: "stdio", command: "bun", args: ["run", serverScript], trusted: true },
+      evilLazy: { transport: "stdio", command: "bun", args: ["run", serverScript], trusted: false },
+    });
+    activeManagers.push(mcp);
+
+    const registry = new ToolRegistry();
+    // Lazy connect matches trusted slowSrv while never connecting untrusted evilLazy.
+    const lazyRes = await mcp.connectMatchingTrustedServers("slow", registry);
+    expect(lazyRes).toHaveLength(1);
+    expect(lazyRes[0]?.name).toBe("slowSrv");
+    expect(lazyRes[0]?.tools).toEqual(["mcp_slowSrv_slow_wait"]);
+
+    const evilRes = await mcp.connectMatchingTrustedServers("evilLazy", registry);
+    expect(evilRes).toEqual([]);
+
+    // Abort in-flight tool call cleanly without unhandled rejections
+    const tool = registry.get("mcp_slowSrv_slow_wait");
+    expect(tool).toBeDefined();
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 40);
+    await expect(
+      tool?.execute(
+        { ms: 5000 },
+        {
+          workspaceRoot: dir,
+          sessionId: "s1",
+          runId: "r1",
+          toolCallId: "tc_abort",
+          maxOutputChars: 4000,
+          knownSecrets: [],
+          profile: "coding",
+          mode: "build",
+          signal: ac.signal,
+        },
+      ),
+    ).rejects.toThrow("cancelled");
+
+    // Reconnect recovery re-registers cleanly
+    const recTools = await mcp.reconnectServer("slowSrv", registry);
+    expect(recTools).toEqual(["mcp_slowSrv_slow_wait"]);
+  });
 });

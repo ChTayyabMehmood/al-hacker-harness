@@ -23,6 +23,8 @@ export type {
   RunState,
   RunOutcomeKind,
   UsageSnapshot,
+  RequestComponentTokens,
+  ModelRequestUsageRecord,
   PlanStepView,
 } from "./core/events/types.ts";
 export type {

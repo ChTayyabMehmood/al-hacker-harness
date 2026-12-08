@@ -176,10 +176,10 @@ export const HarnessConfigSchema = z.object({
   disabledSkills: z.array(z.string()).default([]),
   progressiveTools: z
     .object({
-      enabled: z.boolean().default(false),
+      enabled: z.boolean().default(true),
       coreTools: z.array(z.string()).default([]),
     })
-    .default({ enabled: false, coreTools: [] }),
+    .default({ enabled: true, coreTools: [] }),
   lsp: z
     .object({
       enabled: z.boolean().default(true),

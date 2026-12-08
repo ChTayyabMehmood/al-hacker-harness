@@ -272,12 +272,16 @@ export class SkillEngine {
   }
 
   formatMetadataSummary(profile?: AgentProfileId): string {
-    const enabled = this.list(undefined, profile).filter(
-      (s) => s.status !== "disabled" && s.status !== "invalid",
-    );
+    const enabled = this.list(undefined, profile)
+      .filter((s) => s.status !== "disabled" && s.status !== "invalid")
+      .sort((a, b) => a.id.localeCompare(b.id));
     if (enabled.length === 0) return "";
-    const lines = enabled.map((s) => `- ${s.id}: ${s.description}`);
-    return `Available skills (call \`skill\` tool to activate):\n${lines.join("\n")}`;
+    const lines = enabled.map((s) => {
+      const desc = s.description.replace(/\s+/g, " ").trim();
+      const shortDesc = desc.length > 90 ? `${desc.slice(0, 87)}...` : desc;
+      return `- ${s.id}: ${shortDesc}`;
+    });
+    return `Skills (activate with \`skill\`):\n${lines.join("\n")}`;
   }
 }
 

@@ -174,6 +174,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     expect(matchSlashCommand("/usage").command).toBe("/stats");
     expect(completeSlashCommands("/co").map((c) => c.command)).toEqual([
       "/connect",
+      "/coding",
       "/commands",
       "/context",
       "/compact",
@@ -379,7 +380,7 @@ describe("Phase 4: Ink & Ember TUI (UI01–UI18)", () => {
     });
     const slashFrame = setup.captureCharFrame();
     expect(slashFrame).toContain("❯ /connect");
-    expect(slashFrame).toContain("1–8 of 24");
+    expect(slashFrame).toContain("1–8 of 26");
 
     // 2. Single Down arrow immediately highlights /providers.
     await act(async () => {

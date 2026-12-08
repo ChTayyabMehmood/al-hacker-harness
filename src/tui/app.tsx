@@ -270,6 +270,25 @@ export function AppShell({
     [pushSystemMessage, runtime],
   );
 
+  const switchSessionProfileMode = useCallback(
+    (patch: { profile?: AgentProfileId; mode?: "plan" | "build" }) => {
+      const cur = stateRef.current;
+      if (cur.runState !== "IDLE") {
+        pushSystemMessage(
+          "Cannot change profile or mode while a run is active. Esc to cancel first.",
+          "warning",
+        );
+        return false;
+      }
+      const updated = runtime.updateSessionDefaults(cur.sessionId, patch);
+      setTuiState((p) => ({ ...p, profile: updated.profile, mode: updated.mode }));
+      const modeLabel = updated.profile === "coding" ? `Coding · ${updated.mode}` : "Personal";
+      pushSystemMessage(`Switched active session to ${modeLabel}.`);
+      return true;
+    },
+    [pushSystemMessage, runtime],
+  );
+
   const openOverlayForCommand = useCallback(
     async (cmd: string, args = "") => {
       const s = stateRef.current;
@@ -323,38 +342,18 @@ export function AppShell({
         case "/agents":
           setOverlay({ kind: "agents", selectedIdx: s.profile === "coding" ? 0 : 1 });
           return;
-        case "/plan": {
-          if (s.runState !== "IDLE") {
-            pushSystemMessage(
-              "Cannot change mode while a run is active. Esc to cancel first.",
-              "warning",
-            );
-            return;
-          }
-          const updated = runtime.updateSessionDefaults(s.sessionId, {
-            profile: "coding",
-            mode: "plan",
-          });
-          setTuiState((p) => ({ ...p, profile: updated.profile, mode: updated.mode }));
-          pushSystemMessage("Switched to Coding · plan mode (read-only).");
+        case "/coding":
+          switchSessionProfileMode({ profile: "coding", mode: s.mode });
           return;
-        }
-        case "/build": {
-          if (s.runState !== "IDLE") {
-            pushSystemMessage(
-              "Cannot change mode while a run is active. Esc to cancel first.",
-              "warning",
-            );
-            return;
-          }
-          const updated = runtime.updateSessionDefaults(s.sessionId, {
-            profile: "coding",
-            mode: "build",
-          });
-          setTuiState((p) => ({ ...p, profile: updated.profile, mode: updated.mode }));
-          pushSystemMessage("Switched to Coding · build mode.");
+        case "/personal":
+          switchSessionProfileMode({ profile: "personal" });
           return;
-        }
+        case "/plan":
+          switchSessionProfileMode({ profile: "coding", mode: "plan" });
+          return;
+        case "/build":
+          switchSessionProfileMode({ profile: "coding", mode: "build" });
+          return;
         case "/new": {
           if (s.runState !== "IDLE") {
             pushSystemMessage("Cancel the active run before starting a new session.", "warning");
@@ -521,7 +520,7 @@ export function AppShell({
           return;
       }
     },
-    [onExit, pushSystemMessage, runtime],
+    [onExit, pushSystemMessage, runtime, switchSessionProfileMode],
   );
 
   const verifyConnectCredentials = useCallback(
@@ -1045,18 +1044,9 @@ export function AppShell({
         if (key.name === "up") setOverlay({ ...overlay, selectedIdx: 0 });
         else if (key.name === "down") setOverlay({ ...overlay, selectedIdx: 1 });
         else if (key.name === "return" || key.name === "enter") {
-          if (stateRef.current.runState !== "IDLE") {
-            pushSystemMessage("Cannot switch agents while a run is active.", "warning");
-            setOverlay({ kind: "none" });
-            return;
-          }
           const nextProfile: AgentProfileId = overlay.selectedIdx === 0 ? "coding" : "personal";
-          const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
-            profile: nextProfile,
-          });
-          setTuiState((p) => ({ ...p, profile: updated.profile }));
+          switchSessionProfileMode({ profile: nextProfile });
           setOverlay({ kind: "none" });
-          pushSystemMessage(`Switched agent profile to ${nextProfile}.`);
         }
         return;
       }
@@ -1410,12 +1400,11 @@ export function AppShell({
     }
 
     if (key.shift && key.name === "tab") {
-      if (stateRef.current.profile === "coding" && stateRef.current.runState === "IDLE") {
+      if (stateRef.current.profile === "coding") {
         const nextMode = stateRef.current.mode === "plan" ? "build" : "plan";
-        const updated = runtime.updateSessionDefaults(stateRef.current.sessionId, {
-          mode: nextMode,
-        });
-        setTuiState((p) => ({ ...p, mode: updated.mode }));
+        switchSessionProfileMode({ mode: nextMode });
+      } else {
+        switchSessionProfileMode({ profile: "coding", mode: "build" });
       }
       return;
     }

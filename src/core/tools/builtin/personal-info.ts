@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, statfsSync } from "node:fs";
 import os from "node:os";
 import { z } from "zod";
 import type { HarnessConfig } from "../../../config/schema.ts";
@@ -6,32 +7,85 @@ import type { ToolDefinition } from "../types.ts";
 
 const EmptySchema = z.object({});
 
+function detectLinuxDistro(): string | undefined {
+  if (process.platform !== "linux" || !existsSync("/etc/os-release")) return undefined;
+  try {
+    const raw = readFileSync("/etc/os-release", "utf8");
+    const pretty = /^PRETTY_NAME="?([^"\n]+)"?/m.exec(raw)?.[1]?.trim();
+    return pretty || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function getDefaultBrowserHint(): string | undefined {
+  if (process.platform !== "linux" || !Bun.which("xdg-settings")) return undefined;
+  try {
+    const res = Bun.spawnSync(["xdg-settings", "get", "default-web-browser"], {
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const out = res.stdout.toString("utf8").trim();
+    return res.exitCode === 0 && out ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function getDiskSummary(targetPath: string): { freeGb: number; totalGb: number } | undefined {
+  try {
+    const st = statfsSync(targetPath);
+    const totalGb = Number(((st.blocks * st.bsize) / (1024 * 1024 * 1024)).toFixed(1));
+    const freeGb = Number(((st.bavail * st.bsize) / (1024 * 1024 * 1024)).toFixed(1));
+    return { freeGb, totalGb };
+  } catch {
+    return undefined;
+  }
+}
+
 export const systemInfoTool: ToolDefinition<z.infer<typeof EmptySchema>> = {
   name: "system_info",
   verb: "System",
-  description: "Inspect host OS, architecture, CPU cores, memory usage, and uptime.",
+  description:
+    "Inspect detailed host OS/distro, CPU, RAM, storage, non-loopback IPs, display, and default browser.",
   category: "read",
   risk: "low",
   readOnly: true,
   concurrencySafe: true,
   inputSchema: EmptySchema,
   describeTarget: () => "host resources",
-  async execute() {
+  async execute(_input, ctx) {
     const totalMemMb = Math.round(os.totalmem() / (1024 * 1024));
     const freeMemMb = Math.round(os.freemem() / (1024 * 1024));
+    const cpus = os.cpus();
+    const interfaces: Array<{ name: string; family: string; address: string }> = [];
+    for (const [ifName, entries] of Object.entries(os.networkInterfaces())) {
+      for (const e of entries ?? []) {
+        if (!e.internal) {
+          interfaces.push({ name: ifName, family: e.family, address: e.address });
+        }
+      }
+    }
     const info = {
+      hostname: os.hostname(),
       platform: os.platform(),
+      distro: detectLinuxDistro(),
       release: os.release(),
       arch: os.arch(),
-      cpus: os.cpus().length,
+      cpuModel: cpus[0]?.model,
+      cpus: cpus.length,
       totalMemoryMb: totalMemMb,
       freeMemoryMb: freeMemMb,
-      usedMemoryMb: totalMemMb - freeMemMb,
+      usedMemoryPct: totalMemMb > 0 ? Math.round(((totalMemMb - freeMemMb) / totalMemMb) * 100) : 0,
+      disk: getDiskSummary(ctx.workspaceRoot || "/"),
       uptimeSeconds: Math.round(os.uptime()),
-      loadAvg: os.loadavg(),
+      loadAvg: os.loadavg().map((n) => Number(n.toFixed(2))),
+      guiActive: Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY),
+      defaultBrowser: getDefaultBrowserHint(),
+      networkInterfaces: interfaces.slice(0, 8),
     };
     return {
-      summary: `${info.platform}/${info.arch} · ${info.cpus} CPUs · ${info.freeMemoryMb}/${info.totalMemoryMb} MB free`,
+      summary: `${info.distro ?? info.platform}/${info.arch} · ${info.cpus} CPUs · ${info.freeMemoryMb}/${info.totalMemoryMb} MB RAM`,
       outputText: JSON.stringify(info, null, 2),
     };
   },
@@ -145,8 +199,28 @@ export const webFetchTool: ToolDefinition<z.infer<typeof WebFetchSchema>> = {
         };
       }
 
+      const contentType = res.headers.get("content-type") ?? "";
       const raw = await res.text();
-      const bounded = raw.slice(0, 64_000);
+      let formatted = raw;
+      if (contentType.includes("text/html") || /<html[\s>]/i.test(raw.slice(0, 500))) {
+        const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(raw)?.[1]?.trim();
+        const stripped = raw
+          .replace(/<script[\s\S]*?<\/script>/gi, " ")
+          .replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+          .replace(/<\/(p|div|li|h[1-6]|tr|br)>/gi, "\n")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/&amp;/g, "&")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/[ \t]+/g, " ")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+        formatted = title ? `Title: ${title}\n\n${stripped}` : stripped;
+      }
+      const bounded = formatted.slice(0, 16_000);
       return {
         summary: `HTTP ${res.status} (${bounded.length} chars)`,
         outputText: bounded,

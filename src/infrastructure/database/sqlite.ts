@@ -5,7 +5,11 @@ import type { AgentProfileId, CodingMode } from "../../config/schema.ts";
 import { getDefaultDataDir } from "../credentials/store.ts";
 import type { NormalizedMessage } from "../../core/providers/types.ts";
 import type { ApprovalRecord } from "../../core/permissions/types.ts";
-import type { UsageSnapshot } from "../../core/events/types.ts";
+import type {
+  ModelRequestUsageRecord,
+  RequestComponentTokens,
+  UsageSnapshot,
+} from "../../core/events/types.ts";
 
 export interface SessionRecord {
   id: string;
@@ -403,6 +407,32 @@ const MIGRATIONS: Migration[] = [
         owner_id TEXT NOT NULL,
         leased_until TEXT NOT NULL
       );
+    `,
+  },
+  {
+    version: 4,
+    name: "model_requests_telemetry",
+    sql: `
+      CREATE TABLE IF NOT EXISTS model_requests (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        step INTEGER NOT NULL,
+        attempt INTEGER NOT NULL,
+        provider_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        cached_input_tokens INTEGER NOT NULL,
+        uncached_input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        reasoning_tokens INTEGER NOT NULL,
+        total_tokens INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        breakdown_json TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_model_requests_session ON model_requests(session_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_model_requests_run ON model_requests(run_id, step, attempt);
     `,
   },
 ];
@@ -1093,6 +1123,84 @@ export class HarnessDatabase {
         new Date().toISOString(),
       ],
     );
+  }
+
+  recordModelRequest(sessionId: string, runId: string, rec: ModelRequestUsageRecord): void {
+    this.db.run(
+      `INSERT INTO model_requests (
+        id, session_id, run_id, step, attempt, provider_id, model_id,
+        input_tokens, cached_input_tokens, uncached_input_tokens,
+        output_tokens, reasoning_tokens, total_tokens, source, breakdown_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        `mreq_${crypto.randomUUID().slice(0, 12)}`,
+        sessionId,
+        runId,
+        rec.step,
+        rec.attempt,
+        rec.providerId,
+        rec.modelId,
+        rec.inputTokens,
+        rec.cachedInputTokens,
+        rec.uncachedInputTokens,
+        rec.outputTokens,
+        rec.reasoningTokens,
+        rec.totalTokens,
+        rec.source,
+        rec.breakdown ? JSON.stringify(rec.breakdown) : null,
+        rec.timestamp,
+      ],
+    );
+  }
+
+  listModelRequests(sessionId?: string, limit = 100): ModelRequestUsageRecord[] {
+    const sql = sessionId
+      ? `SELECT step, attempt, provider_id, model_id, input_tokens, cached_input_tokens,
+                uncached_input_tokens, output_tokens, reasoning_tokens, total_tokens,
+                source, breakdown_json, created_at
+         FROM model_requests WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`
+      : `SELECT step, attempt, provider_id, model_id, input_tokens, cached_input_tokens,
+                uncached_input_tokens, output_tokens, reasoning_tokens, total_tokens,
+                source, breakdown_json, created_at
+         FROM model_requests ORDER BY created_at DESC LIMIT ?`;
+
+    const rows = (
+      sessionId
+        ? this.db.query<Record<string, unknown>, [string, number]>(sql).all(sessionId, limit)
+        : this.db.query<Record<string, unknown>, [number]>(sql).all(limit)
+    ) as Array<{
+      step: number;
+      attempt: number;
+      provider_id: string;
+      model_id: string;
+      input_tokens: number;
+      cached_input_tokens: number;
+      uncached_input_tokens: number;
+      output_tokens: number;
+      reasoning_tokens: number;
+      total_tokens: number;
+      source: "provider" | "estimated";
+      breakdown_json: string | null;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => ({
+      step: r.step,
+      attempt: r.attempt,
+      providerId: r.provider_id,
+      modelId: r.model_id,
+      timestamp: r.created_at,
+      inputTokens: r.input_tokens,
+      cachedInputTokens: r.cached_input_tokens,
+      uncachedInputTokens: r.uncached_input_tokens,
+      outputTokens: r.output_tokens,
+      reasoningTokens: r.reasoning_tokens,
+      totalTokens: r.total_tokens,
+      source: r.source,
+      breakdown: r.breakdown_json
+        ? (JSON.parse(r.breakdown_json) as RequestComponentTokens)
+        : undefined,
+    }));
   }
 
   getSessionUsageTotals(sessionId: string): {

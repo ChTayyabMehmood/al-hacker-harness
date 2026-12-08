@@ -100,20 +100,49 @@ function normalizeMcpConfig(raw: McpServerConfig): McpServerEntryConfig {
   };
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new HarnessError("CANCELLED", `${label} cancelled`));
+  }
   return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new HarnessError("CANCELLED", `${label} cancelled`));
+    };
     const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(
         new HarnessError("TIMEOUT", `${label} timed out after ${timeoutMs}ms`, { retryable: true }),
       );
     }, timeoutMs);
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     promise.then(
       (val) => {
-        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve(val);
       },
       (err) => {
-        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(err);
       },
     );
@@ -355,12 +384,18 @@ export class McpManager {
           if (!connectedServerStillActive(client)) {
             throw new HarnessError("NETWORK_ERROR", `MCP server "${name}" disconnected`);
           }
+          if (ctx.signal.aborted) {
+            throw new HarnessError("CANCELLED", `MCP call ${name}.${mcpTool.name} cancelled`);
+          }
+          const callPromise = client.callTool({ name: mcpTool.name, arguments: input }, undefined, {
+            signal: ctx.signal,
+          });
+          callPromise.catch(() => {});
           const callRes = await withTimeout(
-            client.callTool({ name: mcpTool.name, arguments: input }, undefined, {
-              signal: ctx.signal,
-            }),
+            callPromise,
             cfg.timeoutMs,
             `MCP call ${name}.${mcpTool.name}`,
+            ctx.signal,
           );
           const contentBlocks = Array.isArray(callRes.content) ? callRes.content : [];
           const formattedBlocks: string[] = [];
@@ -649,6 +684,59 @@ export class McpManager {
     }
     this.states.set(name, conn.config.enabled ? "disconnected" : "disabled");
     return true;
+  }
+
+  async reconnectServer(name: string, registry: ToolRegistry): Promise<string[]> {
+    await this.disconnectServer(name, registry);
+    return this.connectServer(name, registry);
+  }
+
+  listTrustedConfiguredUnconnectedNames(): string[] {
+    const names: string[] = [];
+    for (const [name, cfg] of this.servers.entries()) {
+      if (cfg.enabled && cfg.trusted && !this.connected.has(name)) {
+        names.push(name);
+      }
+    }
+    return names.sort();
+  }
+
+  async connectMatchingTrustedServers(
+    query: string,
+    registry: ToolRegistry,
+  ): Promise<Array<{ name: string; tools: string[]; error?: string }>> {
+    const q = query.trim().toLowerCase();
+    const tokens = q && q !== "*" ? q.split(/[\s,]+/).filter(Boolean) : [];
+    const results: Array<{ name: string; tools: string[]; error?: string }> = [];
+
+    for (const [name, cfg] of this.servers.entries()) {
+      if (!cfg.enabled || !cfg.trusted || this.connected.has(name)) continue;
+      const lowerName = name.toLowerCase();
+      const targetText =
+        `${lowerName} ${cfg.command ?? ""} ${(cfg.args ?? []).join(" ")} ${cfg.url ?? ""}`.toLowerCase();
+      const matched =
+        q === "*" ||
+        tokens.some(
+          (tok) =>
+            tok === "mcp" ||
+            tok.startsWith(`mcp_${lowerName}`) ||
+            lowerName.includes(tok) ||
+            targetText.includes(tok) ||
+            (tok.startsWith("browser") && targetText.includes("playwright")),
+        );
+      if (!matched) continue;
+      try {
+        const tools = await this.connectServer(name, registry);
+        results.push({ name, tools });
+      } catch (err) {
+        results.push({
+          name,
+          tools: [],
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return results;
   }
 
   async disableServer(name: string, registry?: ToolRegistry): Promise<void> {

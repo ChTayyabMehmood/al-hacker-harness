@@ -52,31 +52,76 @@ export interface DispatchedToolOutcome {
   pendingApproval?: ApprovalRecord;
 }
 
-export const DEFAULT_CORE_TOOLS = new Set<string>([
-  "echo",
+export const DEFAULT_CODING_CORE_TOOLS = new Set<string>([
   "ls",
   "glob",
   "read",
   "grep",
   "write",
   "edit",
-  "apply_patch",
+  "mkdir",
   "shell",
-  "todo",
   "ask_user",
-  "skill",
   "discover_tools",
 ]);
+
+export const DEFAULT_PLAN_CORE_TOOLS = new Set<string>([
+  "ls",
+  "glob",
+  "read",
+  "grep",
+  "ask_user",
+  "discover_tools",
+]);
+
+export const DEFAULT_PERSONAL_CORE_TOOLS = new Set<string>([
+  "ls",
+  "read",
+  "write",
+  "mkdir",
+  "move",
+  "copy",
+  "delete",
+  "batch_move",
+  "system_info",
+  "datetime",
+  "web_fetch",
+  "open_url",
+  "launch_app",
+  "media_control",
+  "ask_user",
+  "discover_tools",
+]);
+
+export const DEFAULT_CORE_TOOLS = DEFAULT_CODING_CORE_TOOLS;
 
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolDefinition<unknown>>();
   private progressiveEnabled = false;
-  private coreToolNames = new Set<string>(DEFAULT_CORE_TOOLS);
+  private customCoreToolNames = new Set<string>();
   private readonly unlockedBySession = new Map<string, Set<string>>();
 
   configureProgressiveDiscovery(options: { enabled: boolean; coreTools?: string[] }): void {
     this.progressiveEnabled = options.enabled;
-    this.coreToolNames = new Set<string>([...DEFAULT_CORE_TOOLS, ...(options.coreTools ?? [])]);
+    this.customCoreToolNames = new Set<string>(options.coreTools ?? []);
+  }
+
+  private isCoreTool(name: string, profile?: AgentProfileId, mode?: CodingMode): boolean {
+    if (this.customCoreToolNames.has(name)) return true;
+    if (profile === "personal") return DEFAULT_PERSONAL_CORE_TOOLS.has(name);
+    if (profile === "coding" && mode === "plan") return DEFAULT_PLAN_CORE_TOOLS.has(name);
+    return DEFAULT_CODING_CORE_TOOLS.has(name);
+  }
+
+  private isPermittedForMode(
+    tool: ToolDefinition<unknown>,
+    profile?: AgentProfileId,
+    mode?: CodingMode,
+  ): boolean {
+    if (profile === "coding" && mode === "plan") {
+      return tool.readOnly || tool.name === "task";
+    }
+    return true;
   }
 
   isProgressiveDiscoveryEnabled(): boolean {
@@ -125,6 +170,7 @@ export class ToolRegistry {
     profile: AgentProfileId | undefined,
     query: string,
     sessionId?: string,
+    mode?: CodingMode,
   ): Array<{
     name: string;
     verb: string;
@@ -134,14 +180,25 @@ export class ToolRegistry {
     unlocked: boolean;
   }> {
     const q = query.trim().toLowerCase();
-    const tokens = q && q !== "*" ? q.split(/\s+/).filter(Boolean) : [];
+    const tokens = q && q !== "*" ? q.split(/[\s,]+/).filter(Boolean) : [];
     const unlockedSet = sessionId ? this.unlockedBySession.get(sessionId) : undefined;
+    const pool = this.list(profile).filter((t) => this.isPermittedForMode(t, profile, mode));
 
-    return this.list(profile)
+    const exactNameTokens = tokens.filter((tok) => pool.some((t) => t.name.toLowerCase() === tok));
+
+    return pool
       .filter((t) => {
         if (tokens.length === 0) return true;
+        if (exactNameTokens.length > 0) {
+          return tokens.some(
+            (tok) => t.name.toLowerCase() === tok || t.name.toLowerCase().includes(tok),
+          );
+        }
         const haystack = `${t.name} ${t.verb} ${t.category} ${t.description}`.toLowerCase();
-        return tokens.every((tok) => haystack.includes(tok));
+        return (
+          tokens.every((tok) => haystack.includes(tok)) ||
+          (tokens.length > 1 && tokens.some((tok) => t.name.toLowerCase().includes(tok)))
+        );
       })
       .map((t) => ({
         name: t.name,
@@ -151,16 +208,48 @@ export class ToolRegistry {
         risk: t.risk,
         unlocked:
           !this.progressiveEnabled ||
-          this.coreToolNames.has(t.name) ||
+          this.isCoreTool(t.name, profile, mode) ||
           Boolean(unlockedSet?.has(t.name)),
       }));
   }
 
-  toProviderSpecs(profile?: AgentProfileId, sessionId?: string): ProviderToolSpec[] {
+  formatExtendedCatalogHint(
+    profile: AgentProfileId,
+    mode: CodingMode,
+    sessionId?: string,
+    trustedUnconnectedMcp: readonly string[] = [],
+  ): string {
+    if (!this.progressiveEnabled && trustedUnconnectedMcp.length === 0) return "";
+    const unlockedSet = sessionId ? this.unlockedBySession.get(sessionId) : undefined;
+    const extended = this.list(profile)
+      .filter(
+        (t) =>
+          this.isPermittedForMode(t, profile, mode) &&
+          !this.isCoreTool(t.name, profile, mode) &&
+          !unlockedSet?.has(t.name),
+      )
+      .map((t) => t.name)
+      .filter((name) => name !== "echo" && name !== "system_info" && name !== "datetime")
+      .sort((a, b) => a.localeCompare(b));
+
+    for (const mcpName of trustedUnconnectedMcp) {
+      extended.push(`mcp:${mcpName}`);
+    }
+
+    if (extended.length === 0) return "";
+    return `Extended tools (unlock with discover_tools): ${extended.join(", ")}`;
+  }
+
+  toProviderSpecs(
+    profile?: AgentProfileId,
+    sessionId?: string,
+    mode?: CodingMode,
+  ): ProviderToolSpec[] {
     const unlockedSet = sessionId ? this.unlockedBySession.get(sessionId) : undefined;
     const tools = this.list(profile).filter((t) => {
+      if (!this.isPermittedForMode(t, profile, mode)) return false;
       if (!this.progressiveEnabled) return true;
-      return this.coreToolNames.has(t.name) || Boolean(unlockedSet?.has(t.name));
+      return this.isCoreTool(t.name, profile, mode) || Boolean(unlockedSet?.has(t.name));
     });
     return tools.map((t) => ({
       name: t.name,

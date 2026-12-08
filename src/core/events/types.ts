@@ -20,6 +20,35 @@ export type RunOutcomeKind =
   | "failed"
   | "interrupted";
 
+export interface RequestComponentTokens {
+  systemPromptTokens: number;
+  agentsMdTokens: number;
+  skillsTokens: number;
+  memoryTokens: number;
+  toolDefinitionsTokens: number;
+  toolCount: number;
+  historyMessagesTokens: number;
+  toolResultsTokens: number;
+  userPromptTokens: number;
+  estimatedTotalInputTokens: number;
+}
+
+export interface ModelRequestUsageRecord {
+  step: number;
+  attempt: number;
+  providerId: string;
+  modelId: string;
+  timestamp: string;
+  inputTokens: number;
+  cachedInputTokens: number;
+  uncachedInputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  source: "provider" | "estimated";
+  breakdown?: RequestComponentTokens;
+}
+
 export interface UsageSnapshot {
   inputTokens: number;
   outputTokens: number;
@@ -36,6 +65,8 @@ export interface UsageSnapshot {
   contextUsedTokens: number;
   contextWindowTokens: number | null;
   outputReserveTokens: number;
+  lastRequestBreakdown?: RequestComponentTokens;
+  requests?: ModelRequestUsageRecord[];
 }
 
 export interface PlanStepView {

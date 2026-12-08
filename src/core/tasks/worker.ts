@@ -6,6 +6,7 @@ import type { ExternalTaskStore, ExternalTask, ExternalTaskStatus } from "./stor
 /** In-process worker. The hosting service must establish exclusive ownership before recovery. */
 export class ExternalTaskWorker {
   private readonly active = new Map<string, { task: ExternalTask; cancelRequested: boolean }>();
+  private readonly executions = new Set<Promise<void>>();
   private stopped = false;
 
   constructor(
@@ -40,16 +41,27 @@ export class ExternalTaskWorker {
     }
   }
 
+  /** Wait for actual runtime termination before closing its database or releasing service ownership. */
+  async stopAndWait(): Promise<void> {
+    this.stop();
+    await Promise.allSettled([...this.executions]);
+  }
+
   private pump(): void {
     while (!this.stopped && this.active.size < this.concurrency) {
       const task = this.store.claimNext();
       if (!task) break;
       const entry = { task, cancelRequested: false };
       this.active.set(task.id, entry);
-      void this.execute(entry).finally(() => {
+      const execution = this.execute(entry).finally(() => {
         this.active.delete(task.id);
         this.wake();
       });
+      this.executions.add(execution);
+      void execution.then(
+        () => this.executions.delete(execution),
+        () => this.executions.delete(execution),
+      );
     }
   }
 

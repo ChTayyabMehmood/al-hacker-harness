@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added worker shutdown that waits for active runs to terminate and persist their outcomes.
+
 - Fixed sandbox execution of approved binaries installed outside standard system paths by mounting only the executable read-only.
 - Added an internal asynchronous queue worker using the existing runtime, with event-based progress, cancellation and authorization revalidation. It is not yet exposed as a daemon or MCP service.
 

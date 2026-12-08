@@ -80,3 +80,31 @@ test("worker rejects revoked authorization before making a provider request", as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("shutdown waits until the active run records its cancellation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "external-shutdown-"));
+  const provider = new ScriptedMockProvider([{ delayMs: 1000, textChunks: ["unexpected"] }]);
+  const runtime = new HarnessRuntime({
+    dbPath: ":memory:",
+    artifactDir: join(dir, "artifacts"),
+    providers: [provider],
+    config: HarnessConfigSchema.parse({
+      provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+    }),
+  });
+  const store = new ExternalTaskStore(runtime.db);
+  const worker = new ExternalTaskWorker(runtime, store, async () => true);
+  try {
+    const session = runtime.createSession({ workspaceRoot: dir });
+    const task = store.submit("alice", "Stop", session.id);
+    worker.wake();
+    await until(() => store.get("alice", task.id)?.activity === "Generating response");
+    await worker.stopAndWait();
+    expect(store.get("alice", task.id)?.status).toBe("cancelled");
+    expect(runtime.getRunStatus(store.get("alice", task.id)?.run_id ?? "").active).toBe(false);
+  } finally {
+    await worker.stopAndWait();
+    runtime.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

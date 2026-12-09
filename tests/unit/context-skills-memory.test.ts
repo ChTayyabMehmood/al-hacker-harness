@@ -8,6 +8,7 @@ import {
   HarnessRuntime,
   ScriptedMockProvider,
   findSafeCompactionCutoff,
+  listAgentProfiles,
 } from "../../src/index.ts";
 
 describe("Phase 3: Context, Compaction, Skills, Memory (CTX01–02, SK01, DB03)", () => {
@@ -132,6 +133,7 @@ describe("Phase 3: Context, Compaction, Skills, Memory (CTX01–02, SK01, DB03)"
     expect(created.profile).toBe("coding");
     rt.db.updateSessionSettings(created.id, { profile: "personal" });
     expect(rt.resumeSession(created.id).profile).toBe("coding");
+    expect(listAgentProfiles().map((profile) => profile.id)).toEqual(["coding"]);
     await rt.submitTask({ sessionId: created.id, prompt: "Inspect this code" });
     expect(rt.db.getSession(created.id)?.profile).toBe("personal");
     expect(provider.recordedRequests[0]?.systemPrompt).toContain(

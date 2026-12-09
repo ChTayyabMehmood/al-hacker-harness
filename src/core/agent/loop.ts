@@ -779,17 +779,32 @@ export async function executeAgentRun(params: RunExecutionParams): Promise<RunRe
         );
       }
 
+      // A complete-looking tool call in an incomplete stream is not authority
+      // to execute it. Persisting it above preserves history; continuation will
+      // pair it with an interrupted result rather than replaying the side effect.
+      if (finishReason === "length") {
+        return finalize("partial_limit", stepText || "Response truncated at model output limit", {
+          errorCode: "OUTPUT_LIMIT",
+          errorMessage: "Model stopped with finishReason=length before completing response",
+        });
+      }
+      if (finishReason === "cancelled") {
+        return finalize("cancelled", "Provider cancelled the response before completion");
+      }
+      if (
+        finishReason === "content-filter" ||
+        finishReason === "error" ||
+        finishReason === "other"
+      ) {
+        return finalize("failed", `Provider stopped with finishReason=${finishReason}`, {
+          errorCode: "PROTOCOL_ERROR",
+          errorMessage: `Provider finished abnormally: ${finishReason}`,
+        });
+      }
       if (completedToolCalls.length === 0) {
-        if (finishReason === "length") {
-          return finalize("partial_limit", stepText || "Response truncated at model output limit", {
-            errorCode: "OUTPUT_LIMIT",
-            errorMessage: "Model stopped with finishReason=length before completing response",
-          });
-        }
-        if (finishReason === "content-filter" || finishReason === "error") {
-          return finalize("failed", `Provider stopped with finishReason=${finishReason}`, {
+        if (finishReason === "tool-calls") {
+          return finalize("failed", "Provider reported tool calls without a complete tool call", {
             errorCode: "PROTOCOL_ERROR",
-            errorMessage: `Provider finished abnormally: ${finishReason}`,
           });
         }
         return finalize("completed", stepText || "Completed.");

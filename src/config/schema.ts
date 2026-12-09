@@ -212,14 +212,6 @@ export const HarnessConfigSchema = z.object({
       trustedDesktopActions: false,
       trustedWebTools: false,
     }),
-  delegation: z
-    .object({
-      enabled: z.boolean().default(true),
-      preference: z.enum(["auto", "native", "opencode"]).default("auto"),
-      opencodeBin: z.string().min(1).optional(),
-      timeoutMs: z.number().int().min(10_000).max(1_800_000).default(600_000),
-    })
-    .default({ enabled: true, preference: "auto", timeoutMs: 600_000 }),
   tools: z
     .object({
       webSearch: z
@@ -307,7 +299,6 @@ export function loadLayeredConfig(
     budgets: userCfg.budgets,
     trustedWorkspaces: userCfg.trustedWorkspaces,
     permissions: userCfg.permissions,
-    delegation: userCfg.delegation,
     defaults: userCfg.defaults,
   });
 }

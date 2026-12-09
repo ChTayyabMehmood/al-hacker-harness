@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refuse tool execution when a model stream terminates abnormally or lacks a finish event, preventing side effects from partial responses.
+- Removed obsolete assistant prompts and OpenCode configuration from the active coding profile and package surface; legacy profile values resolve to coding.
+
 - Removed external coding delegation from the native runtime and CLI, disconnected ordinary CLI startup from the automation daemon, and removed daemon-related CLI and terminal commands. The wider coding-only migration remains in progress.
 - Fixed SIGINT cancellation for headless runs that create a new session.
 - New and resumed sessions execute as the coding agent, while historical profile values remain in the database. Personal and scheduled tools are no longer registered in the default runtime.

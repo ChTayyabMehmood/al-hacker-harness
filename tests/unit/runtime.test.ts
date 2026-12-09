@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -70,6 +70,56 @@ describe("Phase 1 core runtime (RT01–RT07)", () => {
     );
     expect(terminalEvents).toHaveLength(1);
     expect(terminalEvents[0]?.kind).toBe("run.completed");
+  });
+
+  test("abnormal or missing provider finish never executes streamed tool calls", async () => {
+    for (const reason of ["length", "error", "cancelled", "other"] as const) {
+      const ws = makeWorkspace();
+      const provider = new ScriptedMockProvider([
+        {
+          toolCalls: [
+            {
+              toolCallId: `bad_${reason}`,
+              toolName: "write",
+              input: { path: "unsafe.txt", content: "bad" },
+            },
+          ],
+          finishReason: reason,
+        },
+      ]);
+      const rt = makeRuntime(provider);
+      const session = rt.createSession({ workspaceRoot: ws, mode: "build" });
+      const result = await rt.submitTask({
+        sessionId: session.id,
+        prompt: "test interrupted stream",
+        approvalHandler: async () => ({ decision: "allow_once" }),
+      });
+      expect(result.outcome).not.toBe("completed");
+      expect(existsSync(join(ws, "unsafe.txt"))).toBe(false);
+    }
+    const ws = makeWorkspace();
+    const rt = makeRuntime(
+      new ScriptedMockProvider([
+        {
+          events: [
+            {
+              type: "tool-call-complete",
+              toolCallId: "truncated",
+              toolName: "write",
+              input: { path: "unsafe.txt", content: "bad" },
+            },
+          ],
+        },
+      ]),
+    );
+    const session = rt.createSession({ workspaceRoot: ws });
+    const result = await rt.submitTask({
+      sessionId: session.id,
+      prompt: "test truncated stream",
+      approvalHandler: async () => ({ decision: "allow_once" }),
+    });
+    expect(result.outcome).toBe("failed");
+    expect(existsSync(join(ws, "unsafe.txt"))).toBe(false);
   });
 
   test("RT02: multi-step native tool calls preserve IDs, order, and feed results back", async () => {

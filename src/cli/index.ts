@@ -11,12 +11,8 @@ import { startInteractiveTui } from "../tui/app.tsx";
 import { runDoctorCommand } from "./commands/doctor.ts";
 import { executeHeadlessRun } from "./commands/run.ts";
 
-import { callDaemon } from "../service/client.ts";
 import { createLocalCliRuntime } from "./create-runtime.ts";
-import { registerAutomationCommands } from "./commands/automations.ts";
 import { registerConfigCommands } from "./commands/config.ts";
-import { registerOpenCodeCommand } from "./commands/opencode.ts";
-import { registerServiceCommands } from "./commands/service.ts";
 
 const program = new Command();
 
@@ -420,151 +416,6 @@ agentsCmd
     }
   });
 
-const scheduleCmd = program
-  .command("schedule")
-  .description("Manage persistent scheduled tasks (runs only while scheduler process is active)");
-
-scheduleCmd
-  .command("list")
-  .description("List scheduled tasks")
-  .option("--json", "Emit JSON")
-  .action((opts: { json?: boolean }) => {
-    const rt = new HarnessRuntime({ skipReconcile: true });
-    try {
-      const list = rt.scheduler.listTasks();
-      if (opts.json) {
-        process.stdout.write(`${JSON.stringify(list)}\n`);
-      } else if (list.length === 0) {
-        process.stdout.write("No scheduled tasks.\n");
-      } else {
-        for (const t of list) {
-          process.stdout.write(
-            `${t.id}  [${t.enabled ? "enabled" : "paused"}]  ${t.cronOrInterval}  next=${t.nextRunAt}  ${t.name}\n`,
-          );
-        }
-      }
-    } finally {
-      rt.close();
-    }
-  });
-
-scheduleCmd
-  .command("create")
-  .description("Create a scheduled task (--every, --once, or --cron)")
-  .requiredOption("--name <name>", "Task name")
-  .requiredOption("--prompt <prompt>", "Prompt to run")
-  .option("--every <interval>", "Recurring interval (e.g. every:15m, every:1h)")
-  .option("--once <when>", "One-shot reminder (e.g. once:10m or once:2026-12-31T09:00:00Z)")
-  .option("--cron <expr>", "Standard 5-field cron expression (e.g. '0 9 * * 1-5')")
-  .option("--timezone <tz>", "IANA timezone (default local)")
-  .option("--agent <profile>", "Agent profile (unified | coding | personal)", "unified")
-  .option("--mode <mode>", "Execution mode (plan | build)", "build")
-  .option("--cwd <path>", "Workspace root", process.cwd())
-  .action(
-    async (opts: {
-      name: string;
-      prompt: string;
-      every?: string;
-      once?: string;
-      cron?: string;
-      timezone?: string;
-      agent: string;
-      mode: string;
-      cwd: string;
-    }) => {
-      const scheduleExpr = opts.every ?? opts.once ?? opts.cron;
-      if (!scheduleExpr) {
-        process.stderr.write("Provide one of --every, --once, or --cron.\n");
-        process.exitCode = 2;
-        return;
-      }
-      const root = resolve(program.opts().cwd ?? opts.cwd);
-      const rt = createLocalCliRuntime({ workspaceRoot: root });
-      try {
-        const profileParse = AgentProfileIdSchema.safeParse(opts.agent);
-        const profile = profileParse.success ? profileParse.data : "unified";
-        const mode = opts.mode === "plan" ? "plan" : "build";
-        let projectWarning = "";
-        if (rt.automationGateway?.ensureWorkspaceProject) {
-          try {
-            await rt.automationGateway.ensureWorkspaceProject(profile, mode);
-          } catch {
-            projectWarning =
-              "Warning: daemon workspace registration failed; start the daemon and re-register for automatic firing.";
-          }
-        }
-        const task = rt.scheduler.createTask({
-          name: opts.name,
-          prompt: opts.prompt,
-          schedule: scheduleExpr,
-          timezone: opts.timezone,
-          workspaceRoot: root,
-          profile,
-          mode,
-        });
-        if (projectWarning) process.stderr.write(`${projectWarning}\n`);
-        process.stdout.write(`${JSON.stringify(task, null, 2)}\n`);
-      } finally {
-        rt.close();
-      }
-    },
-  );
-
-scheduleCmd
-  .command("run-now")
-  .description("Execute a scheduled task immediately (headless, no auto-approval)")
-  .argument("<taskId>", "Scheduled task ID")
-  .action(async (taskId: string) => {
-    const rt = new HarnessRuntime();
-    try {
-      const res = await rt.scheduler.runNow(rt, taskId);
-      process.stdout.write(`${JSON.stringify(res)}\n`);
-    } finally {
-      rt.close();
-    }
-  });
-
-scheduleCmd
-  .command("history")
-  .description("Show scheduled task execution history")
-  .option("--task <taskId>", "Filter by scheduled task ID")
-  .option("--limit <n>", "Max entries", "30")
-  .option("--json", "Emit JSON")
-  .action((opts: { task?: string; limit: string; json?: boolean }) => {
-    const rt = new HarnessRuntime({ skipReconcile: true });
-    try {
-      const runs = rt.scheduler.listHistory(opts.task, Number(opts.limit) || 30);
-      if (opts.json) {
-        process.stdout.write(`${JSON.stringify(runs)}\n`);
-      } else if (runs.length === 0) {
-        process.stdout.write("No schedule runs recorded.\n");
-      } else {
-        for (const r of runs) {
-          process.stdout.write(
-            `${r.id}  task=${r.taskId}  [${r.status}]  outcome=${r.outcome ?? "-"}  ${r.startedAt}\n`,
-          );
-        }
-      }
-    } finally {
-      rt.close();
-    }
-  });
-
-scheduleCmd
-  .command("delete")
-  .description("Delete a scheduled task")
-  .argument("<taskId>", "Scheduled task ID")
-  .action((taskId: string) => {
-    const rt = new HarnessRuntime();
-    try {
-      const ok = rt.scheduler.deleteTask(taskId);
-      process.stdout.write(ok ? `Deleted ${taskId}\n` : `Not found: ${taskId}\n`);
-      if (!ok) process.exitCode = 1;
-    } finally {
-      rt.close();
-    }
-  });
-
 const mcpCmd = program.command("mcp").description("Manage configured MCP servers");
 
 mcpCmd
@@ -817,26 +668,12 @@ mcpCmd
 const tasksCmd = program.command("tasks").description("Inspect delegated subagent tasks");
 tasksCmd
   .command("list")
-  .description("List persistent tasks or delegated subagent tasks")
+  .description("List native subagent tasks")
   .option("--session <sessionId>", "Filter delegated work by session")
   .option("--delegated", "List delegated subagent work")
-  .option("--client <id>", "Inspect tasks for an MCP client")
   .option("--json", "Emit JSON")
   .action(
     async (opts: { session?: string; delegated?: boolean; json?: boolean; client?: string }) => {
-      if (!opts.session && !opts.delegated) {
-        const status = await callDaemon({ action: "status" }).catch(() => undefined);
-        if (status || opts.client) {
-          const result = await callDaemon({
-            action: "tool",
-            name: "list_tasks",
-            input: {},
-            asClient: opts.client,
-          });
-          process.stdout.write(`${JSON.stringify(result, null, opts.json ? undefined : 2)}\n`);
-          return;
-        }
-      }
       const rt = new HarnessRuntime({ skipReconcile: true });
       try {
         const list = rt.listDelegatedTasks(opts.session);
@@ -857,10 +694,7 @@ tasksCmd
     },
   );
 
-registerServiceCommands(program, mcpCmd, tasksCmd);
-registerAutomationCommands(program);
 registerConfigCommands(program);
-registerOpenCodeCommand(program);
 
 if (import.meta.main) {
   try {

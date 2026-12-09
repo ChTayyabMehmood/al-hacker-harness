@@ -67,20 +67,4 @@ export function registerConfigCommands(program: Command): void {
         );
       }
     });
-
-  configCmd
-    .command("set-delegation")
-    .description("Set OpenCode delegation preference")
-    .argument("<preference>", "auto | native | opencode")
-    .action((preference: string) => {
-      if (preference !== "auto" && preference !== "native" && preference !== "opencode") {
-        process.stderr.write("Invalid preference; expected auto, native, or opencode.\n");
-        process.exitCode = 2;
-        return;
-      }
-      const cfg = loadConfig();
-      cfg.delegation.preference = preference;
-      saveConfig(cfg);
-      process.stdout.write(`Delegation preference set to "${preference}".\n`);
-    });
 }

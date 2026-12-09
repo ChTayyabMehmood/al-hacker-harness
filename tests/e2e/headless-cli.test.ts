@@ -22,6 +22,17 @@ describe("Headless CLI contract (CLI01–CLI02)", () => {
     }
   });
 
+  test("CLI does not advertise external agents or persistent service commands", async () => {
+    const proc = Bun.spawn(["bun", "run", "src/cli/index.ts", "--help"], {
+      cwd: process.cwd(),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const output = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(0);
+    expect(output).not.toMatch(/^\s+(opencode|daemon|schedule|automations|projects|approvals)\s/m);
+  });
+
   test("CLI01 & CLI02: headless run emits clean JSON and returns exit code 3 on unapproved mutation", async () => {
     const ws = mkdtempSync(join(tmpdir(), "alhacker-cli-"));
     dirs.push(ws);
@@ -78,5 +89,40 @@ describe("Headless CLI contract (CLI01–CLI02)", () => {
     const parsed = JSON.parse(chunks.join("")) as { outcome: string; pendingApprovalId?: string };
     expect(parsed.outcome).toBe("approval_required");
     expect(parsed.pendingApprovalId).toBeDefined();
+  });
+
+  test("SIGINT cancels a newly created headless session", async () => {
+    const ws = mkdtempSync(join(tmpdir(), "alhacker-cli-cancel-"));
+    dirs.push(ws);
+    const provider = new ScriptedMockProvider([
+      { delayMs: 3000, textChunks: ["should not finish"], finishReason: "stop" },
+    ]);
+    const chunks: string[] = [];
+    const originalWrite = process.stdout.write;
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+      return true;
+    }) as typeof process.stdout.write;
+    try {
+      const pending = executeHeadlessRun(
+        "wait",
+        { agent: "coding", cwd: ws, json: true },
+        () =>
+          new HarnessRuntime({
+            dbPath: ":memory:",
+            providers: [provider],
+            config: HarnessConfigSchema.parse({
+              provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+            }),
+          }),
+      );
+      await Bun.sleep(50);
+      process.emit("SIGINT");
+      const exitCode = await pending;
+      expect(exitCode).toBe(EXIT_CODE.CANCELLED);
+      expect(JSON.parse(chunks.join("")).outcome).toBe("cancelled");
+    } finally {
+      process.stdout.write = originalWrite;
+    }
   });
 });

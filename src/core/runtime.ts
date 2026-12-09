@@ -23,11 +23,9 @@ import {
 } from "../infrastructure/database/sqlite.ts";
 import { createLogger, type AppLogger } from "../infrastructure/logging/logger.ts";
 import { detectSandboxCapability } from "../infrastructure/platform/sandbox.ts";
-import { redactSecrets, sanitizeTerminalText } from "../shared/sanitize.ts";
 import { HarnessError } from "../shared/errors.ts";
 import { discoverCustomAgents, type ResolvedCustomAgent } from "./agent/custom-agents.ts";
 import { executeAgentRun, type RunResult } from "./agent/loop.ts";
-import { OpenCodeDelegator } from "./delegation/opencode.ts";
 import {
   type CustomCommandSpec,
   discoverCustomCommands,
@@ -61,7 +59,6 @@ import { createAutomationTools, type AutomationGateway } from "./tools/builtin/a
 import { createDaemonTaskTools } from "./tools/builtin/daemon-task-tools.ts";
 import { createBgProcessTools } from "./tools/builtin/bg-process.ts";
 import { createDiscoverToolsTool } from "./tools/builtin/discover-tools.ts";
-import { createOpenCodeDelegateTool } from "./tools/builtin/delegate-opencode.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
 import { editTool } from "./tools/builtin/edit.ts";
 import {
@@ -184,7 +181,6 @@ export class HarnessRuntime {
   public readonly checkpoints: CheckpointManager;
   public readonly bgProcesses: BackgroundProcessManager;
   public readonly scheduler: TaskScheduler;
-  public readonly openCode: OpenCodeDelegator;
   public readonly automationGateway?: AutomationGateway;
   public artifacts?: ArtifactStoreRef;
   private readonly managedExecution: boolean;
@@ -256,7 +252,6 @@ export class HarnessRuntime {
     this.mcp = new McpManager(this.config.mcpServers);
     this.lsp = new LspManager({ enabled: this.config.lsp?.enabled ?? true });
     this.scheduler = new TaskScheduler(this.db);
-    this.openCode = new OpenCodeDelegator(this.config.delegation.opencodeBin);
     this.automationGateway = options.automationGateway;
 
     if (options.providers && options.providers.length > 0) {
@@ -325,27 +320,6 @@ export class HarnessRuntime {
         }),
       );
       this.tools.register(createScheduleManageTool(this.scheduler));
-      if (this.config.delegation.enabled && this.config.delegation.preference !== "native") {
-        this.tools.register(
-          createOpenCodeDelegateTool(this.openCode, {
-            onProgress: (event, ctx) => {
-              const secrets = this.credentials.getKnownSecrets();
-              this.events.emit(
-                "delegation.progress",
-                ctx.sessionId,
-                {
-                  taskId: event.taskId,
-                  engine: "opencode",
-                  status: event.status,
-                  detail: redactSecrets(sanitizeTerminalText(event.detail), secrets),
-                  tool: event.tool,
-                },
-                ctx.runId,
-              );
-            },
-          }),
-        );
-      }
       if (options.automationGateway) {
         for (const automationTool of createAutomationTools(options.automationGateway)) {
           this.tools.register(automationTool);
@@ -581,12 +555,6 @@ export class HarnessRuntime {
             sysMetrics.agentsMdTokens = built.agentsMdTokens;
             sysMetrics.skillsTokens = built.skillsTokens;
             sysMetrics.memoryTokens = built.memoryTokens;
-            if (this.config.delegation.preference === "opencode") {
-              return `${built.text}\n\nDelegation preference (operator): use the OpenCode specialist for appropriate software implementation work, then verify its actual output.`;
-            }
-            if (this.config.delegation.preference === "native") {
-              return `${built.text}\n\nDelegation preference (operator): native execution only; do not delegate to OpenCode.`;
-            }
             return built.text;
           }),
         systemContextMetrics: sysMetrics,

@@ -95,6 +95,26 @@ describe("Phase 3: Context, Compaction, Skills, Memory (CTX01–02, SK01, DB03)"
     expect(prompt).not.toContain("coding specialist");
   });
 
+  test("legacy delegation settings cannot expose an external coding engine", async () => {
+    const root = mkdtempSync(join(tmpdir(), "alhacker-native-only-"));
+    dirs.push(root);
+    const provider = new ScriptedMockProvider([{ textChunks: ["Done"], finishReason: "stop" }]);
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      providers: [provider],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+        delegation: { enabled: true, preference: "opencode" },
+      }),
+    });
+    runtimes.push(rt);
+    const session = rt.createSession({ workspaceRoot: root, profile: "coding" });
+    await rt.submitTask({ sessionId: session.id, prompt: "Inspect" });
+    expect(rt.tools.get("delegate_opencode")).toBeUndefined();
+    expect(provider.recordedRequests[0]?.systemPrompt).not.toContain("OpenCode");
+    expect(provider.recordedRequests[0]?.systemPrompt).not.toContain("delegate_opencode");
+  });
+
   test("SK01: skill activation loads body on demand and blocks escaping reference paths", async () => {
     const root = mkdtempSync(join(tmpdir(), "alhacker-sk-"));
     dirs.push(root);

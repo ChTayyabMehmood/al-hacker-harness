@@ -46,10 +46,11 @@ export async function executeHeadlessRun(
 
   const runtime = runtimeFactory ? runtimeFactory() : createLocalCliRuntime();
 
+  let activeSessionId: string | undefined;
   const sigintHandler = () => {
     // Cancel active runs cleanly on SIGINT.
-    if (options.session) {
-      runtime.cancelTask(options.session);
+    if (activeSessionId) {
+      runtime.cancelTask(activeSessionId);
     }
   };
   process.on("SIGINT", sigintHandler);
@@ -66,6 +67,7 @@ export async function executeHeadlessRun(
           modelId: options.model,
         });
 
+    activeSessionId = session.id;
     const result = await runtime.submitTask({
       sessionId: session.id,
       prompt,

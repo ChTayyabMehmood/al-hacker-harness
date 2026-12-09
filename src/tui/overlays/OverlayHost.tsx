@@ -1,6 +1,6 @@
 import type { InputRenderable } from "@opentui/core";
 import type React from "react";
-import type { AgentProfileId, ProviderProtocolConfig } from "../../config/schema.ts";
+import type { ProviderProtocolConfig } from "../../config/schema.ts";
 import type { ContextInspection } from "../../core/context/assembler.ts";
 import type { SessionRule } from "../../core/permissions/engine.ts";
 import type { ProviderCatalogEntry } from "../../core/providers/registry.ts";
@@ -69,7 +69,6 @@ export type OverlayKind =
       recentKeys?: string[];
       selectedIdx: number;
     }
-  | { kind: "agents"; selectedIdx: number }
   | {
       kind: "sessions";
       sessions: SessionRecord[];
@@ -491,34 +490,6 @@ export function OverlayHost({
           );
         })()}
 
-      {overlay.kind === "agents" && (
-        <box style={{ flexDirection: "column" }}>
-          <text style={{ fg: theme.text.secondary }}>switch agent</text>
-          {(["unified", "coding", "personal"] as AgentProfileId[]).map((id, idx) => {
-            const focused = idx === overlay.selectedIdx;
-            const desc =
-              id === "unified"
-                ? "coding, computer, apps, browser, memory, automation"
-                : id === "coding"
-                  ? "software development"
-                  : "files, information, automation";
-            const label = id === "unified" ? "ALHACKER" : id;
-            return (
-              <text key={id}>
-                <span style={{ fg: focused ? theme.brand.accent : theme.text.muted }}>
-                  {focused ? `${glyphs.prompt} ` : "  "}
-                </span>
-                <span style={{ fg: theme.text.primary }}>{label.padEnd(10)}</span>
-                <span style={{ fg: theme.text.secondary }}>{desc}</span>
-              </text>
-            );
-          })}
-          <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            ↑↓ select · Enter confirm · Esc close
-          </text>
-        </box>
-      )}
-
       {overlay.kind === "sessions" && (
         <box style={{ flexDirection: "column" }}>
           <text style={{ fg: theme.text.secondary }}>/sessions · Resume a session</text>
@@ -891,15 +862,15 @@ export function OverlayHost({
             Enter submit · Ctrl+J newline · Esc cancel/close · Ctrl+C exit
           </text>
           <text style={{ fg: theme.text.primary }}>
-            Tab switch agent · Shift+Tab plan/build · Ctrl+P palette · @ file picker
+            Tab completion · Shift+Tab plan/build · Ctrl+P palette · @ file picker
           </text>
           <text style={{ fg: theme.text.primary }}>
             Ctrl+T thinking · Ctrl+E tool detail · Ctrl+D diff · Ctrl+R sessions
           </text>
           <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-            Commands: /connect /providers /disconnect /models /agents /unified /coding /personal
-            /plan /build /new /sessions /undo /fork /tasks /skills /commands /tools /mcp /context
-            /compact /memory /permissions /stats /doctor /help /exit
+            Commands: /connect /providers /disconnect /models /coding /plan /build /new /sessions
+            /undo /fork /tasks /skills /commands /tools /mcp /context /compact /memory /permissions
+            /stats /doctor /help /exit
           </text>
         </box>
       )}

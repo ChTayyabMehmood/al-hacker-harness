@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Began the native coding reset: the coding profile now receives execution-first software engineering instructions without a recommendation to delegate complex work to an external coding agent. Other profiles and external delegation are not yet removed.
+
 - **Unified ALHACKER agent (`unified`)**: added a genuine runtime superset profile and made it the default for new interactive/headless sessions; `coding` and `personal` remain supported specialized profiles. Unified sessions receive all tool categories, merge project/user memory, include `AGENTS.md`/skills, retain Plan read-only isolation, and expose 18 compact core tools with progressive discovery for the rest. Added `/unified`, three-profile `/agents`, `sessions set-profile`, `config set-default-profile`, and preserved existing session history.
 - **Production execution-first system prompt**: added `src/core/agent/system-prompt.ts` and wired it through `profiles.ts` → `context/assembler.ts` → `agent/loop.ts`. Explicit objective understanding, capability discovery before refusal, autonomous execution/verification, computer interaction, delegation policy, memory/tasks/automation, trust boundaries and error diagnosis.
 - **Native OpenCode delegation + Studio sharing**: `src/core/delegation/opencode.ts` owns structured argv, workspace-scoped `OPENCODE_PERMISSION`, restricted env, JSON event streaming, timeout and SIGTERM/SIGKILL cancellation. Added `delegate_opencode` and `alhacker opencode`; refactored Studio's adapter to wrap the same engine.

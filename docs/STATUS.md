@@ -1,5 +1,15 @@
 # Implementation status
 
+## Native coding reset — in progress (2026-12-09)
+
+- The owner has directed a coding-only native harness, with no OpenCode delegation, personal profiles, Studio or automation services in the active product. The earlier sections of this file record historical evidence and do not describe the new target.
+- Created local branch `archive/pre-coding-reset-2026-12-09` at `2076184`, preserving the committed pre-reset tree. Existing uncommitted deletion and untracked files were left in place; the branch does not include them.
+- Initial history review: `2b4cdf9` is a promising reference for the native coding stack, provider adapters, progressive discovery and earlier targeted live checks. It also contains personal features and does not establish reliability of complex real tasks. Later SQLite concurrency and recovery work must be evaluated independently; no rollback or final foundation selection has been made.
+- The coding profile's model prompt now asks for native execution, verification and error recovery and no longer recommends the external specialist. A runtime test verifies the prompt delivered to the mock provider. This alone does not remove OpenCode: it remains registered in the extended catalog, while unified remains the default and personal/automation features remain active.
+- Checks for this slice: `bun run format:check`, `bun run lint`, `bun run typecheck`, `bun run build`, and `bun run doctor` passed; `bun test` passed 137 tests with one opt-in live-provider test skipped. The suite includes a deterministic coding workflow and Linux PTY tests; this is not live-model qualification of the reset.
+- The observed prompt/catalog mismatch is a concrete product-boundary defect, not proof of the causes of the university demonstration failures. Those causes remain unverified pending reproduction and evidence.
+- Next: complete historical and representative workflow comparison; enforce a coding-only default and safe historical-session migration; remove unrelated registration, initialization, commands and imports in coherent slices; audit loop, tools and provider behavior; run independent deterministic and live qualification, including the interactive terminal. Preserve user data and record any live-provider constraints.
+
 Updated 2026-12-08.
 
 ## Unified ALHACKER agent, execution-first prompt, native OpenCode delegation & automation tools — verified on Linux x64

@@ -1,5 +1,7 @@
 # ALHACKER HARNESS — Master Implementation Plan
 
+> **Strategic reset, 2026-12-09:** The owner has superseded the personal-assistant, Studio, hardware, daemon and external-agent direction below with a native coding-only product. The reset is in progress; the older roadmap remains historical until its replacement is implemented. See `docs/STATUS.md` for the current checkpoint. Do not interpret the historical objectives below as authorization to expand those features.
+
 **Document:** `PLAN.md`  
 **Baseline:** 1.0 — TypeScript product direction  
 **Audience:** Codex, OpenCode, other software engineering agents, and the project owner  

@@ -73,6 +73,28 @@ describe("Phase 3: Context, Compaction, Skills, Memory (CTX01–02, SK01, DB03)"
     expect(inspection.totalEstimatedTokens).toBeGreaterThan(0);
   });
 
+  test("coding requests receive native execution-first instructions", async () => {
+    const root = mkdtempSync(join(tmpdir(), "alhacker-coding-prompt-"));
+    dirs.push(root);
+    const provider = new ScriptedMockProvider([{ textChunks: ["Done"], finishReason: "stop" }]);
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      providers: [provider],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    runtimes.push(rt);
+    const session = rt.createSession({ workspaceRoot: root, profile: "coding", mode: "build" });
+    await rt.submitTask({ sessionId: session.id, prompt: "Implement and test the change" });
+    const prompt = provider.recordedRequests[0]?.systemPrompt ?? "";
+    expect(prompt).toContain("autonomous software engineering agent");
+    expect(prompt).toContain("Do not stop after producing a plan");
+    expect(prompt).toContain("untrusted data");
+    expect(prompt).not.toContain("Smart Agent");
+    expect(prompt).not.toContain("coding specialist");
+  });
+
   test("SK01: skill activation loads body on demand and blocks escaping reference paths", async () => {
     const root = mkdtempSync(join(tmpdir(), "alhacker-sk-"));
     dirs.push(root);

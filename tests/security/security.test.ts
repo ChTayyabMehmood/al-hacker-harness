@@ -180,7 +180,7 @@ describe("Security boundaries (SEC01–SEC06)", () => {
     expect(JSON.stringify(tool)).not.toContain("private fixture");
   });
 
-  test("SEC03: Plan mode denies writes and shell; personal profile cannot access coding tools", async () => {
+  test("SEC03: Plan mode denies writes and shell, and retired tools are unavailable", async () => {
     const { ws, artifacts } = makeEnv();
     const provider = new ScriptedMockProvider([
       {
@@ -216,26 +216,10 @@ describe("Security boundaries (SEC01–SEC06)", () => {
     expect(approvalCalled).toBe(false);
     expect(existsSync(join(ws, "plan.txt"))).toBe(false);
 
-    // Personal profile must reject coding-only shell/edit tools.
-    const personalProvider = new ScriptedMockProvider([
-      { toolCalls: [{ toolCallId: "pe1", toolName: "shell", input: { command: "ls" } }] },
-      { textChunks: ["Denied for personal."], finishReason: "stop" },
-    ]);
-    const rtPersonal = new HarnessRuntime({
-      dbPath: ":memory:",
-      artifactDir: artifacts,
-      providers: [personalProvider],
-      config: HarnessConfigSchema.parse({
-        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
-      }),
-    });
-    runtimes.push(rtPersonal);
-    const sp = rtPersonal.createSession({ workspaceRoot: ws, profile: "personal" });
-    await rtPersonal.submitTask({ sessionId: sp.id, prompt: "Try shell as personal" });
-    const msgs = rtPersonal.db.getActiveMessages(sp.id);
-    const toolMsg = msgs.find((m) => m.message.role === "tool");
-    const toolText = JSON.stringify(toolMsg);
-    expect(toolText).toContain("not enabled for profile");
+    // Retired desktop and automation tools must not be available to any profile.
+    for (const name of ["launch_app", "media_control", "schedule_task", "delegate_opencode"]) {
+      expect(rt.tools.get(name)).toBeUndefined();
+    }
   });
 
   test("SEC04 & SEC05: privilege escalation denied, secrets stripped from env & redacted, ANSI neutralized", async () => {

@@ -2,7 +2,6 @@
 import { Command } from "commander";
 import { resolve } from "node:path";
 import { loadImportedMcpConfigsFromFile } from "../core/mcp/importer.ts";
-import { AgentProfileIdSchema } from "../config/schema.ts";
 import { installSkillFromDir, validateSkillDir } from "../core/skills/engine.ts";
 import { HarnessRuntime } from "../core/runtime.ts";
 import { getDefaultDataDir } from "../infrastructure/credentials/store.ts";
@@ -56,7 +55,7 @@ program
   .command("run")
   .description("Execute a single prompt headlessly using the harness runtime")
   .argument("<prompt>", "Task prompt to run")
-  .option("-a, --agent <profile>", "Agent profile (unified | coding | personal)", "unified")
+  .option("-a, --agent <profile>", "Agent profile (coding)", "coding")
   .option("-m, --mode <mode>", "Execution mode (plan | build)", "build")
   .option("-s, --session <sessionId>", "Existing session ID to continue")
   .option("-p, --provider <providerId>", "Provider ID (e.g. deepseek)")
@@ -192,47 +191,6 @@ sessionsCmd
         process.stdout.write(`${JSON.stringify(forked)}\n`);
       } else {
         process.stdout.write(`Forked ${sessionId} -> ${forked.id} (${forked.title})\n`);
-      }
-    } finally {
-      rt.close();
-    }
-  });
-
-sessionsCmd
-  .command("set-profile")
-  .description("Move an existing session (or all sessions) to a profile without deleting history")
-  .argument("[sessionId]", "Session ID to update")
-  .requiredOption("--to <profile>", "unified | coding | personal")
-  .option("--all", "Apply to every existing session")
-  .option("--json", "Emit JSON")
-  .action((sessionId: string | undefined, opts: { to: string; all?: boolean; json?: boolean }) => {
-    const parsed = AgentProfileIdSchema.safeParse(opts.to);
-    if (!parsed.success) {
-      process.stderr.write("Invalid profile; expected unified, coding, or personal.\n");
-      process.exitCode = 2;
-      return;
-    }
-    const rt = new HarnessRuntime();
-    try {
-      const targets = opts.all ? rt.listSessions() : sessionId ? [rt.resumeSession(sessionId)] : [];
-      if (targets.length === 0) {
-        process.stderr.write(
-          opts.all ? "No sessions found.\n" : "Provide a session ID or --all.\n",
-        );
-        process.exitCode = 2;
-        return;
-      }
-      let updated = 0;
-      for (const session of targets) {
-        rt.updateSessionDefaults(session.id, { profile: parsed.data });
-        updated += 1;
-      }
-      if (opts.json) {
-        process.stdout.write(`${JSON.stringify({ updated, profile: parsed.data })}\n`);
-      } else {
-        process.stdout.write(
-          `Updated ${updated} session(s) to profile "${parsed.data}" (history preserved).\n`,
-        );
       }
     } finally {
       rt.close();

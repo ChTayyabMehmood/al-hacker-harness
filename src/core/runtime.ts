@@ -55,8 +55,7 @@ import { LocalArtifactStore } from "./telemetry/artifacts.ts";
 import { BackgroundProcessManager } from "../infrastructure/process/bg-manager.ts";
 import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
 import { askUserTool } from "./tools/builtin/ask-user.ts";
-import { createAutomationTools, type AutomationGateway } from "./tools/builtin/automation-tools.ts";
-import { createDaemonTaskTools } from "./tools/builtin/daemon-task-tools.ts";
+import type { AutomationGateway } from "./tools/builtin/automation-tools.ts";
 import { createBgProcessTools } from "./tools/builtin/bg-process.ts";
 import { createDiscoverToolsTool } from "./tools/builtin/discover-tools.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
@@ -74,36 +73,10 @@ import { globTool } from "./tools/builtin/glob.ts";
 import { grepTool } from "./tools/builtin/grep.ts";
 import { lsTool } from "./tools/builtin/ls.ts";
 import { createMemorySaveTool, createMemorySearchTool } from "./tools/builtin/memory-tools.ts";
-import {
-  batchMoveTool,
-  copyTool,
-  deleteTool,
-  metadataTool,
-  mkdirTool,
-  moveTool,
-} from "./tools/builtin/personal-files.ts";
-import {
-  createWeatherTool,
-  createWebSearchTool,
-  datetimeTool,
-  systemInfoTool,
-  webFetchTool,
-} from "./tools/builtin/personal-info.ts";
-import {
-  launchAppTool,
-  mediaControlTool,
-  openUrlTool,
-  processKillTool,
-  processListTool,
-} from "./tools/builtin/personal-ops.ts";
-import { docCreateTool, docInspectTool } from "./tools/builtin/personal-docs.ts";
+import { mkdirTool } from "./tools/builtin/personal-files.ts";
 import { createMcpResourceTools } from "./tools/builtin/mcp-tools.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
-import {
-  createScheduleManageTool,
-  createScheduleTaskTool,
-} from "./tools/builtin/schedule-tools.ts";
 import { createShellTool } from "./tools/builtin/shell.ts";
 import { createSkillTool } from "./tools/builtin/skill.ts";
 import { createTaskTool } from "./tools/builtin/task.ts";
@@ -290,44 +263,8 @@ export class HarnessRuntime {
       );
       this.tools.register(createReadArtifactTool(this.artifactStore));
       this.tools.register(mkdirTool);
-      this.tools.register(moveTool);
-      this.tools.register(copyTool);
-      this.tools.register(deleteTool);
-      this.tools.register(batchMoveTool);
-      this.tools.register(metadataTool);
-      this.tools.register(systemInfoTool);
-      this.tools.register(datetimeTool);
-      this.tools.register(webFetchTool);
-      this.tools.register(createWeatherTool(this.config));
-      if (this.config.tools.webSearch.enabled) {
-        this.tools.register(createWebSearchTool(this.config));
-      }
-      this.tools.register(processListTool);
-      this.tools.register(processKillTool);
-      this.tools.register(openUrlTool);
-      this.tools.register(launchAppTool);
-      this.tools.register(mediaControlTool);
-      this.tools.register(docInspectTool);
-      this.tools.register(docCreateTool);
       this.tools.register(createMemorySearchTool(this.memory));
       this.tools.register(createMemorySaveTool(this.memory));
-      const ensureWorkspaceProject = options.automationGateway?.ensureWorkspaceProject;
-      this.tools.register(
-        createScheduleTaskTool(this.scheduler, {
-          ensureDaemonProject: ensureWorkspaceProject
-            ? () => ensureWorkspaceProject("unified", "build")
-            : undefined,
-        }),
-      );
-      this.tools.register(createScheduleManageTool(this.scheduler));
-      if (options.automationGateway) {
-        for (const automationTool of createAutomationTools(options.automationGateway)) {
-          this.tools.register(automationTool);
-        }
-        for (const taskTool of createDaemonTaskTools(options.automationGateway)) {
-          this.tools.register(taskTool);
-        }
-      }
       for (const mcpTool of createMcpResourceTools(this.mcp)) {
         this.tools.register(mcpTool);
       }
@@ -398,7 +335,7 @@ export class HarnessRuntime {
       id: `sess_${randomUUID().slice(0, 12)}`,
       title: params?.title ?? "New session",
       workspaceRoot: resolve(params?.workspaceRoot ?? process.cwd()),
-      profile: params?.profile ?? this.config.defaults.profile,
+      profile: "coding",
       mode: params?.mode ?? this.config.defaults.mode,
       providerId: params?.providerId ?? this.config.provider.defaultProvider,
       modelId: params?.modelId ?? this.config.provider.defaultModel,
@@ -420,7 +357,7 @@ export class HarnessRuntime {
     if (!session) {
       throw new HarnessError("NOT_FOUND", `Session "${sessionId}" not found`);
     }
-    return session;
+    return { ...session, profile: "coding" };
   }
 
   listSessions(query?: string): SessionRecord[] {
@@ -451,7 +388,10 @@ export class HarnessRuntime {
         "Cannot change profile, mode, or model while a run is active; changes apply to next run",
       );
     }
-    this.db.updateSessionSettings(sessionId, patch);
+    this.db.updateSessionSettings(sessionId, {
+      ...patch,
+      ...(patch.profile ? { profile: "coding" as const } : {}),
+    });
     return this.resumeSession(sessionId);
   }
 
@@ -469,7 +409,7 @@ export class HarnessRuntime {
       throw new HarnessError("CONFLICT", `Session "${session.id}" already has an active run`);
     }
 
-    const profile = options.profile ?? session.profile;
+    const profile = "coding" as const;
     const mode = options.mode ?? session.mode;
     const providerId = options.providerId ?? session.providerId;
     const modelId = options.modelId ?? session.modelId;

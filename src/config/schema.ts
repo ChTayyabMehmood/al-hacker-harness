@@ -138,11 +138,11 @@ export const HarnessConfigSchema = z.object({
   providers: z.record(z.string(), ProviderEntryConfigSchema).default({}),
   defaults: z
     .object({
-      profile: AgentProfileIdSchema.default("unified"),
+      profile: AgentProfileIdSchema.default("coding"),
       mode: CodingModeSchema.default("build"),
     })
     .default({
-      profile: "unified",
+      profile: "coding",
       mode: "build",
     }),
   budgets: ExecutionBudgetsSchema.default({

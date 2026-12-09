@@ -6,10 +6,7 @@ export type CanonicalSlashCommand =
   | "/providers"
   | "/disconnect"
   | "/models"
-  | "/agents"
-  | "/unified"
   | "/coding"
-  | "/personal"
   | "/plan"
   | "/build"
   | "/new"
@@ -64,27 +61,9 @@ export const SLASH_COMMANDS: SlashCommandMeta[] = [
     available: true,
   },
   {
-    command: "/agents",
-    aliases: ["/agent"],
-    description: "Switch agent profile (ALHACKER / Coding / Personal)",
-    available: true,
-  },
-  {
-    command: "/unified",
-    aliases: ["/alhacker"],
-    description: "Switch active session to the unified ALHACKER agent",
-    available: true,
-  },
-  {
     command: "/coding",
     aliases: [],
-    description: "Switch active session to Coding profile",
-    available: true,
-  },
-  {
-    command: "/personal",
-    aliases: [],
-    description: "Switch active session to Personal profile",
+    description: "Use the coding agent",
     available: true,
   },
   {

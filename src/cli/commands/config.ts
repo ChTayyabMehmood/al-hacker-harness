@@ -1,10 +1,5 @@
 import type { Command } from "commander";
-import {
-  AgentProfileIdSchema,
-  getDefaultConfigPath,
-  loadConfig,
-  saveConfig,
-} from "../../config/schema.ts";
+import { loadConfig, saveConfig } from "../../config/schema.ts";
 
 export function registerConfigCommands(program: Command): void {
   const configCmd = program
@@ -19,25 +14,6 @@ export function registerConfigCommands(program: Command): void {
       const cfg = loadConfig();
       process.stdout.write(
         opts.json ? `${JSON.stringify(cfg)}\n` : `${JSON.stringify(cfg, null, 2)}\n`,
-      );
-    });
-
-  configCmd
-    .command("set-default-profile")
-    .description("Set the default profile for new interactive/headless sessions")
-    .argument("<profile>", "unified | coding | personal")
-    .action((profile: string) => {
-      const parsed = AgentProfileIdSchema.safeParse(profile);
-      if (!parsed.success) {
-        process.stderr.write("Invalid profile; expected unified, coding, or personal.\n");
-        process.exitCode = 2;
-        return;
-      }
-      const cfg = loadConfig();
-      cfg.defaults.profile = parsed.data;
-      saveConfig(cfg);
-      process.stdout.write(
-        `Default profile set to "${parsed.data}" in ${getDefaultConfigPath()}.\n`,
       );
     });
 

@@ -22,9 +22,9 @@ export async function executeHeadlessRun(
   options: RunCommandOptions,
   runtimeFactory?: () => HarnessRuntime,
 ): Promise<number> {
-  const profileParse = AgentProfileIdSchema.safeParse(options.agent ?? "unified");
-  if (!profileParse.success) {
-    const errObj = { error: "Invalid --agent profile; expected unified, coding, or personal" };
+  const profileParse = AgentProfileIdSchema.safeParse(options.agent ?? "coding");
+  if (!profileParse.success || profileParse.data !== "coding") {
+    const errObj = { error: "Invalid --agent profile; expected coding" };
     if (options.json) {
       process.stdout.write(`${JSON.stringify(errObj)}\n`);
     } else {

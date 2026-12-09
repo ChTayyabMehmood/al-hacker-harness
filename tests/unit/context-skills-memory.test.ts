@@ -115,6 +115,32 @@ describe("Phase 3: Context, Compaction, Skills, Memory (CTX01–02, SK01, DB03)"
     expect(provider.recordedRequests[0]?.systemPrompt).not.toContain("delegate_opencode");
   });
 
+  test("legacy profiles resume through the coding agent without rewriting history", async () => {
+    const root = mkdtempSync(join(tmpdir(), "alhacker-legacy-session-"));
+    dirs.push(root);
+    const provider = new ScriptedMockProvider([{ textChunks: ["Done"], finishReason: "stop" }]);
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      providers: [provider],
+      config: HarnessConfigSchema.parse({
+        defaults: { profile: "unified" },
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    runtimes.push(rt);
+    const created = rt.createSession({ workspaceRoot: root });
+    expect(created.profile).toBe("coding");
+    rt.db.updateSessionSettings(created.id, { profile: "personal" });
+    expect(rt.resumeSession(created.id).profile).toBe("coding");
+    await rt.submitTask({ sessionId: created.id, prompt: "Inspect this code" });
+    expect(rt.db.getSession(created.id)?.profile).toBe("personal");
+    expect(provider.recordedRequests[0]?.systemPrompt).toContain(
+      "autonomous software engineering agent",
+    );
+    expect(provider.recordedRequests[0]?.systemPrompt).not.toContain("Personal Assistant");
+    expect(provider.recordedRequests[0]?.tools.map((tool) => tool.name)).toContain("grep");
+  });
+
   test("SK01: skill activation loads body on demand and blocks escaping reference paths", async () => {
     const root = mkdtempSync(join(tmpdir(), "alhacker-sk-"));
     dirs.push(root);

@@ -4,6 +4,7 @@
 
 - Removed external coding delegation from the native runtime and CLI, disconnected ordinary CLI startup from the automation daemon, and removed daemon-related CLI and terminal commands. The wider coding-only migration remains in progress.
 - Fixed SIGINT cancellation for headless runs that create a new session.
+- New and resumed sessions execute as the coding agent, while historical profile values remain in the database. Personal and scheduled tools are no longer registered in the default runtime.
 
 - Began the native coding reset: the coding profile now receives execution-first software engineering instructions without a recommendation to delegate complex work to an external coding agent. Other profiles and external delegation are not yet removed.
 

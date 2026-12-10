@@ -135,6 +135,32 @@ afterEach(() => {
 });
 
 describe("Workstream 3: coding intelligence, git, checkpoints & background processes", () => {
+  test("fork preserves compacted context without leaking later turns into a partial fork", () => {
+    const workspace = createTempDir("alhacker-fork-context-");
+    const runtime = new HarnessRuntime({ dbPath: ":memory:" });
+    try {
+      const session = runtime.createSession({ workspaceRoot: workspace });
+      runtime.db.appendMessage(session.id, { role: "user", content: "original objective" });
+      runtime.db.appendMessage(session.id, { role: "assistant", content: "important decision" });
+      runtime.db.appendMessage(session.id, { role: "user", content: "later task" });
+      runtime.db.saveContextSummary(session.id, 1, 2, "summary of objective and decision");
+      const complete = runtime.forkSession(session.id);
+      expect(runtime.db.getAllMessages(complete.id)).toHaveLength(3);
+      expect(runtime.db.listContextSummaries(complete.id).map((s) => s.summaryText)).toEqual([
+        "summary of objective and decision",
+      ]);
+      expect(runtime.db.getActiveMessages(complete.id).map((m) => m.message.content)).toEqual([
+        "later task",
+      ]);
+      const partial = runtime.forkSession(session.id, { upToSeq: 1 });
+      expect(runtime.db.listContextSummaries(partial.id)).toHaveLength(0);
+      expect(runtime.db.getActiveMessages(partial.id).map((m) => m.message.content)).toEqual([
+        "original objective",
+      ]);
+    } finally {
+      runtime.close();
+    }
+  });
   test("apply_patch rejects binary/null content and emits structured rollback report on write failure", async () => {
     const workspace = createTempDir("alhacker-ws3-patch-");
     const dataDir = createTempDir("alhacker-ws3-patch-data-");

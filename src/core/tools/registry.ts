@@ -138,10 +138,10 @@ export class ToolRegistry {
 
   private isPermittedForMode(
     tool: ToolDefinition<unknown>,
-    profile?: AgentProfileId,
+    _profile?: AgentProfileId,
     mode?: CodingMode,
   ): boolean {
-    if ((profile === "coding" || profile === "unified") && mode === "plan") {
+    if (mode === "plan") {
       return tool.readOnly || tool.name === "task";
     }
     return true;
@@ -505,6 +505,17 @@ export class ToolExecutor {
     };
 
     let evaluation = this.permissions.evaluate(permRequest);
+    // Tool schemas are not a security boundary: a provider can still emit an
+    // unadvertised call. Native task delegation validates its own Plan-mode
+    // subagent restrictions; all other mutating tools are denied here.
+    if (input.mode === "plan" && !tool.readOnly && tool.name !== "task") {
+      evaluation = {
+        ...evaluation,
+        decision: "deny",
+        reason: "Mutating tools are not permitted in Plan mode",
+        canApproveSession: false,
+      };
+    }
     const managedPaths = this.hooks?.restrictToWorkspace
       ? [rawPath, ...extraPaths]
           .filter((path) => path !== undefined)

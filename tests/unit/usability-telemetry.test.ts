@@ -5,20 +5,8 @@ import { join } from "node:path";
 import { testRender } from "@opentui/react/test-utils";
 import React, { act } from "react";
 import { z } from "zod";
-import {
-  HarnessConfigSchema,
-  HarnessError,
-  HarnessRuntime,
-  ScriptedMockProvider,
-} from "../../src/index.ts";
+import { HarnessConfigSchema, HarnessRuntime, ScriptedMockProvider } from "../../src/index.ts";
 import { LocalCredentialStore } from "../../src/infrastructure/credentials/store.ts";
-import {
-  launchAppTool,
-  mediaControlTool,
-  openUrlTool,
-} from "../../src/core/tools/builtin/personal-ops.ts";
-import { systemInfoTool, webFetchTool } from "../../src/core/tools/builtin/personal-info.ts";
-import type { ToolContext } from "../../src/core/tools/types.ts";
 import { AppShell } from "../../src/tui/app.tsx";
 
 describe("Usability, Token Optimization, Per-Request Telemetry & Personal Tools", () => {
@@ -107,55 +95,7 @@ describe("Usability, Token Optimization, Per-Request Telemetry & Personal Tools"
     expect(persisted.some((r) => (r.breakdown?.toolDefinitionsTokens ?? 0) > 0)).toBe(true);
   });
 
-  test("open_url, media_control, system_info, and web_fetch enforce safety and rich output", async () => {
-    const ws = mkdtempSync(join(tmpdir(), "alhacker-per-tools-"));
-    dirs.push(ws);
-    const ctx: ToolContext = {
-      workspaceRoot: ws,
-      sessionId: "s_per",
-      runId: "r_per",
-      toolCallId: "t_per",
-      maxOutputChars: 12_000,
-      knownSecrets: [],
-      profile: "personal",
-      mode: "build",
-      signal: new AbortController().signal,
-    };
-
-    // open_url rejects file:// scheme
-    await expect(openUrlTool.execute({ url: "file:///etc/passwd" }, ctx)).rejects.toThrow(
-      HarnessError,
-    );
-
-    // launch_app rejects shell metacharacters
-    await expect(launchAppTool.execute({ target: "vlc;whoami", args: [] }, ctx)).rejects.toThrow(
-      HarnessError,
-    );
-
-    // media_control differentiates read-only status vs mutating playback control
-    expect(mediaControlTool.resolvePermission?.({ action: "status", stepPct: 5 })).toEqual({
-      category: "read",
-      risk: "low",
-    });
-    expect(mediaControlTool.resolvePermission?.({ action: "play_pause", stepPct: 5 })).toEqual({
-      category: "execute",
-      risk: "medium",
-    });
-
-    // system_info includes hostname, disk, memory %, and interfaces
-    const sysRes = await systemInfoTool.execute({}, ctx);
-    const parsedSys = JSON.parse(sysRes.outputText) as Record<string, unknown>;
-    expect(typeof parsedSys.hostname).toBe("string");
-    expect(typeof parsedSys.usedMemoryPct).toBe("number");
-    expect(parsedSys.disk).toBeDefined();
-
-    // web_fetch rejects private/loopback
-    await expect(
-      webFetchTool.execute({ url: "http://127.0.0.1:8080/", timeoutMs: 3000 }, ctx),
-    ).rejects.toThrow("Blocked private/local address");
-  });
-
-  test("TUI switches cleanly between /coding, /personal, /plan, and /build within the same session", async () => {
+  test("TUI switches between Plan and Build in the same coding session", async () => {
     const ws = mkdtempSync(join(tmpdir(), "alhacker-switch-"));
     dirs.push(ws);
 
@@ -200,10 +140,6 @@ describe("Usability, Token Optimization, Per-Request Telemetry & Personal Tools"
       });
     };
 
-    await runSlash("/personal");
-    expect(rt.resumeSession(session.id).profile).toBe("personal");
-    expect(setup.captureCharFrame()).toContain("Switched active session to Personal.");
-
     await runSlash("/plan");
     expect(rt.resumeSession(session.id).profile).toBe("coding");
     expect(rt.resumeSession(session.id).mode).toBe("plan");
@@ -215,10 +151,6 @@ describe("Usability, Token Optimization, Per-Request Telemetry & Personal Tools"
 
     await runSlash("/coding");
     expect(rt.resumeSession(session.id).profile).toBe("coding");
-
-    await runSlash("/unified");
-    expect(rt.resumeSession(session.id).profile).toBe("unified");
-    expect(setup.captureCharFrame()).toContain("ALHACKER · build");
 
     setup.renderer.destroy();
   });

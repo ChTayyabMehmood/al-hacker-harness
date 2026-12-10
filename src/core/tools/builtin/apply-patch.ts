@@ -180,7 +180,10 @@ export const applyPatchTool: ToolDefinition<z.infer<typeof ApplyPatchInputSchema
         if (ctx.signal.aborted) {
           throw new HarnessError("CANCELLED", "apply_patch aborted before completing all writes");
         }
-        atomicWriteFile(item.canonicalPath, item.afterFinal);
+        atomicWriteFile(item.canonicalPath, item.afterFinal, {
+          createOnly: !item.existed,
+          expectedContent: item.existed ? item.beforeRaw : undefined,
+        });
         written.push(item);
       }
     } catch (err) {
@@ -189,8 +192,16 @@ export const applyPatchTool: ToolDefinition<z.infer<typeof ApplyPatchInputSchema
       for (const item of written.reverse()) {
         try {
           if (item.existed) {
-            atomicWriteFile(item.canonicalPath, item.beforeRaw);
+            atomicWriteFile(item.canonicalPath, item.beforeRaw, {
+              expectedContent: item.afterFinal,
+            });
           } else if (existsSync(item.canonicalPath)) {
+            if (readFileSync(item.canonicalPath, "utf8") !== item.afterFinal) {
+              throw new HarnessError(
+                "CONFLICT",
+                `File changed during patch rollback: ${item.relPath}`,
+              );
+            }
             unlinkSync(item.canonicalPath);
           }
           rolledBack.push(item.relPath);

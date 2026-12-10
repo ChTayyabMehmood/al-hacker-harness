@@ -11,9 +11,8 @@ Read order before making changes:
 - **Product:** `alhacker-harness` (`alhacker` CLI/TUI), standalone local-first AI agent harness in strict TypeScript on Bun.
 - **Core invariant:** `src/core/` MUST NOT import `src/tui/`, `@opentui/*`, `react`, or `commander`.
 - **Single execution engine:** One authoritative run state controller, one central tool dispatcher, one deterministic permission engine, one session store, one provider abstraction.
-- **Primary profile:** `unified` (default desktop ALHACKER agent; modes: `plan` read-only, `build` authorized execution; superset of all tool categories). `coding` and `personal` remain supported specialised profiles, and existing sessions keep their stored profile.
-- **Delegation:** `delegate_opencode` invokes the installed OpenCode CLI via one shared adapter in `src/core/delegation/opencode.ts`; Studio wraps the same adapter. OpenCode is an optional specialist, not a second execution engine.
-- **Out of scope:** Android, ESP32, voice STT/TTS, companion service, web dashboard, vector DB, uncontrolled agent swarms.
+- **Primary profile:** `coding`, with runtime-enforced read-only `plan` and authorized `build` modes. Historical profile values remain stored but resolve to coding.
+- **Out of scope:** external coding engines, personal assistance, automation daemons, Studio, Android, ESP32, voice, and uncontrolled agent swarms. Retired implementations are preserved in the archive branch.
 
 ## Must-Not Rules
 - Never bypass the central permission engine or auto-execute AI SDK tool loops.

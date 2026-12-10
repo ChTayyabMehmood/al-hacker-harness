@@ -55,7 +55,7 @@ export function WelcomeView({
 
       {!shortTerminal && !narrow && (
         <text style={{ fg: theme.text.secondary, marginTop: 1 }}>
-          /connect add a model @ reference a file Tab agents Shift+Tab mode /help commands
+          /connect add a model @ reference a file Tab completion Shift+Tab mode /help commands
         </text>
       )}
     </box>

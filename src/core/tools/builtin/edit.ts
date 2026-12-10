@@ -170,7 +170,7 @@ export const editTool: ToolDefinition<z.infer<typeof EditInputSchema>> = {
 
     const afterFinal = normalizeLineEndings(afterLf, eol);
 
-    atomicWriteFile(resolved.canonicalPath, afterFinal);
+    atomicWriteFile(resolved.canonicalPath, afterFinal, { expectedContent: beforeRaw });
     const rel = formatTargetPath(resolved, ctx.workspaceRoot, input.path);
     const diff = computeSimpleDiff(rel, beforeRaw, afterFinal);
 

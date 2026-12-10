@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -141,6 +141,55 @@ describe("Phase 3: Context, Compaction, Skills, Memory (CTX01–02, SK01, DB03)"
     );
     expect(provider.recordedRequests[0]?.systemPrompt).not.toContain("Personal Assistant");
     expect(provider.recordedRequests[0]?.tools.map((tool) => tool.name)).toContain("grep");
+  });
+
+  test("a historical managed session can be forked into a local coding session without changing its source", async () => {
+    const root = mkdtempSync(join(tmpdir(), "alhacker-managed-history-"));
+    dirs.push(root);
+    const provider = new ScriptedMockProvider([
+      { textChunks: ["continued"], finishReason: "stop" },
+    ]);
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      providers: [provider],
+      config: HarnessConfigSchema.parse({
+        provider: { defaultProvider: "mock", defaultModel: "mock-model-v1" },
+      }),
+    });
+    runtimes.push(rt);
+    const source = rt.createSession({ workspaceRoot: root });
+    rt.db.updateSessionSettings(source.id, { profile: "personal" });
+    rt.db.appendMessage(source.id, { role: "user", content: "old objective" });
+    rt.db.appendMessage(source.id, {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "unconfirmed",
+          toolName: "write",
+          input: { path: "must-not-replay", content: "unsafe" },
+        },
+      ],
+    });
+    rt.db.db.run(
+      "INSERT INTO service_projects (id, name, root, profile, mode) VALUES (?, ?, ?, ?, ?)",
+      ["old-project", "old", root, "personal", "build"],
+    );
+    rt.db.db.run("INSERT INTO service_sessions (session_id, owner, project_id) VALUES (?, ?, ?)", [
+      source.id,
+      "old-owner",
+      "old-project",
+    ]);
+    const fork = rt.forkSession(source.id);
+    expect(fork.profile).toBe("coding");
+    expect(rt.db.getSession(source.id)?.profile).toBe("personal");
+    expect(rt.db.getActiveMessages(fork.id)[0]?.message.content).toBe("old objective");
+    expect((await rt.submitTask({ sessionId: fork.id, prompt: "continue" })).outcome).toBe(
+      "completed",
+    );
+    expect(existsSync(join(root, "must-not-replay"))).toBe(false);
+    const request = provider.recordedRequests[0];
+    expect(JSON.stringify(request?.messages)).toContain("before this result was confirmed");
   });
 
   test("SK01: skill activation loads body on demand and blocks escaping reference paths", async () => {

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import {
   HarnessConfigSchema,
   HarnessRuntime,
@@ -18,10 +19,81 @@ import {
 } from "../../src/index.ts";
 import { LocalCredentialStore } from "../../src/infrastructure/credentials/store.ts";
 import { buildSandboxedArgv } from "../../src/infrastructure/platform/sandbox.ts";
+import { PermissionEngine } from "../../src/core/permissions/engine.ts";
 
 describe("Security boundaries (SEC01–SEC06)", () => {
   const dirs: string[] = [];
   const runtimes: HarnessRuntime[] = [];
+
+  test("Plan mode denies mutations even for legacy profile values", () => {
+    const engine = new PermissionEngine({
+      trustedWorkspaceWrites: true,
+      trustedWorkspaceCommands: false,
+      trustedMcpServers: false,
+    });
+    for (const profile of ["coding", "personal", "unified"] as const) {
+      const decision = engine.evaluate({
+        sessionId: "s",
+        runId: "r",
+        profile,
+        mode: "plan",
+        workspaceRoot: "/tmp",
+        toolName: "write",
+        category: "write",
+        operation: "write",
+        target: "test.txt",
+        canonicalPath: "/tmp/test.txt",
+        risk: "medium",
+        reason: "test",
+      });
+      expect(decision.decision).toBe("deny");
+    }
+  });
+
+  test("Plan mode blocks a mutating MCP tool even if it is called outside the visible catalog", async () => {
+    const { ws } = makeEnv();
+    const rt = new HarnessRuntime({
+      dbPath: ":memory:",
+      config: HarnessConfigSchema.parse({
+        permissions: { trustedMcpServers: true },
+      }),
+    });
+    runtimes.push(rt);
+    let calls = 0;
+    rt.tools.register({
+      name: "mcp_fixture_mutate",
+      verb: "Call",
+      description: "mutate fixture",
+      category: "network",
+      risk: "high",
+      readOnly: false,
+      concurrencySafe: false,
+      inputSchema: z.object({}),
+      describeTarget: () => "fixture",
+      async execute() {
+        calls += 1;
+        return { summary: "done", outputText: "done" };
+      },
+    });
+    const session = rt.createSession({ workspaceRoot: ws, mode: "plan" });
+    const result = await rt.executor.execute({
+      sessionId: session.id,
+      runId: "r",
+      toolCallId: "tc",
+      toolName: "mcp_fixture_mutate",
+      rawArgs: {},
+      profile: "coding",
+      mode: "plan",
+      workspaceRoot: ws,
+      signal: new AbortController().signal,
+      maxOutputChars: 1000,
+      defaultTimeoutMs: 1000,
+      knownSecrets: [],
+      approvalHandler: async () => ({ decision: "allow_once" }),
+    });
+    expect(result.status).toBe("denied");
+    expect(calls).toBe(0);
+  });
 
   function makeEnv() {
     const root = mkdtempSync(join(tmpdir(), "alhacker-sec-"));

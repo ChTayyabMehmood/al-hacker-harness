@@ -10,6 +10,7 @@ import type {
 } from "../../infrastructure/database/sqlite.ts";
 import { HarnessError } from "../../shared/errors.ts";
 import { resolveCanonicalTarget } from "../permissions/engine.ts";
+import type { NormalizedMessage } from "../providers/types.ts";
 
 const MAX_CHECKPOINT_CONTENT_BYTES = 1024 * 1024;
 
@@ -307,7 +308,7 @@ export class CheckpointManager {
       id: `sess_${randomUUID().slice(0, 12)}`,
       title: options?.title?.trim() || `${parent.title} (fork)`,
       workspaceRoot: parent.workspaceRoot,
-      profile: parent.profile,
+      profile: "coding",
       mode: parent.mode,
       providerId: parent.providerId,
       modelId: parent.modelId,
@@ -316,12 +317,36 @@ export class CheckpointManager {
     };
     this.db.createSession(forked);
 
-    const active = this.db.getActiveMessages(sessionId);
-    for (const row of active) {
+    const copiedSequences = new Map<number, number>();
+    for (const row of this.db.getAllMessages(sessionId)) {
       if (options?.upToSeq !== undefined && row.seq > options.upToSeq) {
         continue;
       }
-      this.db.appendMessage(forked.id, row.message);
+      const message: NormalizedMessage = {
+        role: row.role,
+        content: JSON.parse(row.contentJson) as NormalizedMessage["content"],
+        providerMetadata: row.providerMetadataJson
+          ? (JSON.parse(row.providerMetadataJson) as Record<string, unknown>)
+          : undefined,
+      };
+      copiedSequences.set(row.seq, this.db.appendMessage(forked.id, message).seq);
+    }
+
+    for (const summary of this.db.listContextSummaries(sessionId)) {
+      // A summary that extends past the fork point could reveal later turns.
+      // In that case the copied original messages remain active instead.
+      if (options?.upToSeq !== undefined && summary.toSeq > options.upToSeq) continue;
+      const copied = [...copiedSequences]
+        .filter(([seq]) => seq >= summary.fromSeq && seq <= summary.toSeq)
+        .map(([, seq]) => seq);
+      if (copied.length > 0) {
+        this.db.saveContextSummary(
+          forked.id,
+          copied[0] as number,
+          copied[copied.length - 1] as number,
+          summary.summaryText,
+        );
+      }
     }
 
     return this.db.getSession(forked.id) ?? forked;

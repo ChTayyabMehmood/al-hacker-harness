@@ -1,19 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessConfigSchema } from "../../src/config/schema.ts";
 import { UsageTracker } from "../../src/core/telemetry/usage.ts";
 import { editTool } from "../../src/core/tools/builtin/edit.ts";
-import {
-  createWeatherTool,
-  createWebSearchTool,
-} from "../../src/core/tools/builtin/personal-info.ts";
-import {
-  launchAppTool,
-  processKillTool,
-  processListTool,
-} from "../../src/core/tools/builtin/personal-ops.ts";
+import { writeTool } from "../../src/core/tools/builtin/write.ts";
+import { atomicWriteFile } from "../../src/infrastructure/filesystem/safe-io.ts";
 import type { ToolContext } from "../../src/core/tools/types.ts";
 import { HarnessError } from "../../src/shared/errors.ts";
 
@@ -40,7 +32,46 @@ function makeCtx(workspaceRoot: string): ToolContext {
   };
 }
 
-describe("Milestone 5: Edit & Personal Tools Hardening", () => {
+describe("Coding edit and telemetry hardening", () => {
+  test("write refuses to replace an existing file unless overwrite is explicit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "alhacker-write-existing-"));
+    tempDirs.push(dir);
+    const target = join(dir, "existing.txt");
+    writeFileSync(target, "user content");
+    const input = writeTool.inputSchema.parse({ path: "existing.txt", content: "replacement" });
+    await expect(writeTool.execute(input, makeCtx(dir))).rejects.toThrow("overwrite=false");
+    expect(readFileSync(target, "utf8")).toBe("user content");
+    expect(() => atomicWriteFile(target, "race", { createOnly: true })).toThrow();
+    expect(readFileSync(target, "utf8")).toBe("user content");
+    await writeTool.execute({ ...input, overwrite: true }, makeCtx(dir));
+    expect(readFileSync(target, "utf8")).toBe("replacement");
+  });
+
+  test("atomic replacement rejects a stale expected file snapshot", () => {
+    const dir = mkdtempSync(join(tmpdir(), "alhacker-stale-write-"));
+    tempDirs.push(dir);
+    const target = join(dir, "existing.txt");
+    writeFileSync(target, "concurrent change");
+    expect(() =>
+      atomicWriteFile(target, "replacement", { expectedContent: "old content" }),
+    ).toThrow("changed");
+    expect(readFileSync(target, "utf8")).toBe("concurrent change");
+  });
+  test("editing preserves executable and private file permissions", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "alhacker-edit-mode-"));
+    tempDirs.push(dir);
+    for (const mode of [0o755, 0o600]) {
+      const file = join(dir, `file-${mode}`);
+      writeFileSync(file, "before\n");
+      chmodSync(file, mode);
+      await editTool.execute(
+        { path: file, oldText: "before", newText: "after", replaceAll: false },
+        makeCtx(dir),
+      );
+      expect(statSync(file).mode & 0o777).toBe(mode);
+      expect(readFileSync(file, "utf8")).toBe("after\n");
+    }
+  });
   test("editTool handles trailing whitespace / typographic fallback, no-op rejection, and line-numbered mismatch hints", async () => {
     const dir = mkdtempSync(join(tmpdir(), "alhacker-edit-hard-"));
     tempDirs.push(dir);
@@ -98,40 +129,6 @@ describe("Milestone 5: Edit & Personal Tools Hardening", () => {
       expect((err as Error).message).toContain("Nearest matching context:");
       expect((err as Error).message).toContain("export function greet()");
     }
-  });
-
-  test("personal process, launch_app, weather, and web_search enforce safety and honest availability", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "alhacker-personal-ops-"));
-    tempDirs.push(dir);
-    const ctx = { ...makeCtx(dir), profile: "personal" as const };
-
-    const procList = await processListTool.execute({ limit: 5 }, ctx);
-    expect(procList.outputText.length).toBeGreaterThan(0);
-
-    await expect(
-      processKillTool.execute({ pid: process.pid, signal: "SIGTERM" }, ctx),
-    ).rejects.toThrow(HarnessError);
-
-    await expect(launchAppTool.execute({ target: "bad;rm -rf /", args: [] }, ctx)).rejects.toThrow(
-      HarnessError,
-    );
-
-    const cfgDisabled = HarnessConfigSchema.parse({
-      tools: { webSearch: { enabled: false }, weather: { enabled: false } },
-    });
-    await expect(
-      createWebSearchTool(cfgDisabled).execute({ query: "bun", limit: 3 }, ctx),
-    ).rejects.toThrow("web_search is not configured");
-    await expect(
-      createWeatherTool(cfgDisabled).execute({ location: "Lahore" }, ctx),
-    ).rejects.toThrow("weather tool is disabled");
-
-    const cfgSsrf = HarnessConfigSchema.parse({
-      tools: { webSearch: { enabled: true, endpoint: "http://127.0.0.1:9999/search" } },
-    });
-    await expect(
-      createWebSearchTool(cfgSsrf).execute({ query: "test", limit: 1 }, ctx),
-    ).rejects.toThrow("Blocked private/local search endpoint");
   });
 
   test("UsageTracker computes uncached input tokens, API request stats, and elapsedMs", () => {

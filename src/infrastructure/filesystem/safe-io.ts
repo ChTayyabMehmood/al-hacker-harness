@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
+import { HarnessError } from "../../shared/errors.ts";
 
 export function detectLineEnding(text: string): "\r\n" | "\n" {
   const crlf = text.indexOf("\r\n");
@@ -26,13 +36,45 @@ export function isProbablyBinary(buf: Uint8Array): boolean {
   return sampleLen > 0 && suspicious / sampleLen > 0.2;
 }
 
-export function atomicWriteFile(filePath: string, content: string): void {
+export function atomicWriteFile(
+  filePath: string,
+  content: string,
+  options?: { createOnly?: boolean; expectedContent?: string },
+): void {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });
+  let existingMode: number | undefined;
+  try {
+    existingMode = statSync(filePath).mode & 0o777;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
   const tmpPath = join(dir, `.alhacker-tmp-${randomUUID().slice(0, 8)}`);
   try {
-    writeFileSync(tmpPath, content, "utf8");
-    renameSync(tmpPath, filePath);
+    writeFileSync(tmpPath, content, { encoding: "utf8", flag: "wx", mode: existingMode ?? 0o666 });
+    if (existingMode !== undefined) chmodSync(tmpPath, existingMode);
+    if (options?.expectedContent !== undefined) {
+      let current: string;
+      try {
+        current = readFileSync(filePath, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        throw new HarnessError(
+          "CONFLICT",
+          `File changed or disappeared before replacement: ${filePath}`,
+        );
+      }
+      if (current !== options.expectedContent) {
+        throw new HarnessError("CONFLICT", `File changed before replacement: ${filePath}`);
+      }
+    }
+    if (options?.createOnly) {
+      // Linking fails atomically if another process created the target.
+      linkSync(tmpPath, filePath);
+      unlinkSync(tmpPath);
+    } else {
+      renameSync(tmpPath, filePath);
+    }
   } catch (err) {
     try {
       unlinkSync(tmpPath);

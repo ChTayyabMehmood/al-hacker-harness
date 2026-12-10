@@ -1,46 +1,7 @@
-# ALHACKER HARNESS — Architecture
+# Architecture
 
-See [PLAN.md](../PLAN.md) for the authoritative roadmap and product scope.
+The CLI and Ink & Ember TUI call the same `HarnessRuntime`; neither executes model tools directly. The core contains one agent loop and state controller, provider interfaces, a registry and dispatcher, deterministic permissions, context and session management, skills, native subagent tooling, and optional MCP and LSP clients. Infrastructure provides SQLite, filesystem and process operations, credentials and logging. Core must not depend on CLI, TUI, React, Commander or OpenTUI.
 
-## Dependency Direction
+A run freezes its workspace, coding profile, mode, provider and model. The loop assembles bounded context, streams provider responses, validates tool calls and dispatches them through the permission gate. Tool intent and outcomes are persisted. Incomplete provider streams must not execute tool calls. Recovery must never replay uncertain side effects automatically. The TUI projects runtime events rather than inferring success.
 
-```text
-CLI / OpenTUI React UI / Future Headless Clients
-        │ typed commands & queries; ↑ typed events & snapshots
-        ▼
-Application Facade (src/index.ts)
-        │
-        ▼
-Core Runtime (src/core/)
-  ├── agent/        run loop, state machine, unified/coding/personal profiles, guards
-  ├── delegation/   shared structured OpenCode specialist adapter
-  ├── providers/    ModelProvider adapter, DeepSeek, mock provider
-  ├── tools/        tool registry, Zod validation, central dispatcher
-  ├── permissions/  deterministic allow/ask/deny, canonical paths & opt-in local trust
-  ├── context/      context builder, AGENTS.md loader, compaction
-  ├── sessions/     session lifecycle & crash recovery
-  ├── memory/       FTS5 memory store & retrieval
-  ├── skills/       SKILL.md discovery & progressive loading
-  ├── events/       typed versioned event bus
-  ├── telemetry/    usage, tokens, cost & artifact tracking
-  ├── mcp/          stdio/HTTP MCP client adapter
-  └── scheduler/    persistent recurring tasks, automations & leases
-        │ narrow infrastructure interfaces
-        ▼
-Infrastructure (src/infrastructure/)
-  ├── database/     bun:sqlite, migrations, transactions
-  ├── filesystem/   canonical path checks, safe writes, ripgrep
-  ├── process/      process groups, timeout, cancellation
-  ├── platform/     OS capabilities & isolation disclosure
-  ├── credentials/  env & secure store abstractions
-  └── logging/      Pino redacted structured logs
-```
-
-## Non-Negotiable Invariants
-1. `src/core/` never imports `src/tui/`, `src/cli/`, `@opentui/*`, `react`, or `commander`.
-2. Every tool call (built-in or MCP) goes through one central dispatcher and permission gate.
-3. Run state is owned exclusively by the runtime state controller; UI is an idempotent projection of runtime events.
-4. Intent is persisted before side effects; uncertain effects after crash are reconciled as `interrupted` / `unknown`, never replayed automatically.
-5. The unified profile is a genuine runtime superset: the registry exposes every authorized category, while the permission engine still gates each normalized action. It is not a renamed prompt or status label.
-6. OpenCode delegation runs through one framework-independent adapter used by both the native harness and Studio; it does not bypass the permission engine, workspace boundary, timeout or cancellation.
-7. Automation tools call the existing daemon control socket; they do not introduce a second scheduler or task queue.
+New sessions execute as coding; historical unified and personal profile values remain stored and resolve to coding. SQLite migrations and historical service tables remain to preserve data. A historical managed session can be explicitly forked to a local coding session without modifying the source; direct execution remains restricted. The fork retains complete summaries and original messages, with partial-summary safeguards. See [status](STATUS.md) for outstanding migration and reliability work.

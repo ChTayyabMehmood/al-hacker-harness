@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, sep } from "node:path";
+import { basename, isAbsolute, relative, sep } from "node:path";
 import { HarnessError } from "../../shared/errors.ts";
 
 export interface SandboxCapability {
@@ -111,15 +111,33 @@ export function buildSandboxedArgv(
     options.workspaceRoot,
   );
 
+  const isWithin = (root: string, path: string) => {
+    const rel = relative(root, path);
+    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+  };
+
+  // Shell commands need the runtime's Bun executable even when it is installed
+  // under the user's home. Mount only that executable, not its parent directory.
+  if (argv[0] && basename(argv[0]) === "sh" && argv[1] === "-c") {
+    const bunPath = Bun.which("bun");
+    if (bunPath && isAbsolute(bunPath) && existsSync(bunPath)) {
+      const executable = realpathSync(bunPath);
+      if (
+        !roPaths.some((root) => isWithin(root, bunPath)) &&
+        !isWithin(options.workspaceRoot, bunPath) &&
+        statSync(executable).isFile()
+      ) {
+        accessSync(executable, constants.X_OK);
+        bwrapArgs.push("--ro-bind", executable, bunPath);
+      }
+    }
+  }
+
   // The approved executable may live outside the standard system mounts (for
   // example ~/.bun/bin/bun). Expose that file alone, never its parent directory.
   const command = argv[0];
   if (command && isAbsolute(command) && existsSync(command)) {
     const executable = realpathSync(command);
-    const isWithin = (root: string, path: string) => {
-      const rel = relative(root, path);
-      return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-    };
     if (
       !roPaths.some((root) => isWithin(root, executable)) &&
       !isWithin(options.workspaceRoot, executable)

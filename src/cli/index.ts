@@ -549,8 +549,8 @@ mcpCmd
 
 mcpCmd
   .command("import")
-  .description("Import MCP servers from OpenCode (opencode.json) or mcpServers JSON/JSONC")
-  .argument("<file>", "Path to opencode.json or MCP config JSONC file")
+  .description("Import MCP servers from an mcpServers JSON/JSONC file")
+  .argument("<file>", "Path to an MCP config JSONC file")
   .option("--trusted", "Explicitly mark imported servers trusted (defaults to untrusted)")
   .action((file: string, opts: { trusted?: boolean }) => {
     const rt = new HarnessRuntime();

@@ -44,7 +44,6 @@ import { ProviderRegistry, type ProviderCatalogEntry } from "./providers/registr
 import type { ConnectionValidationResult, ModelInfo, ModelProvider } from "./providers/types.ts";
 import { McpManager } from "./mcp/client.ts";
 import { LspManager } from "./lsp/manager.ts";
-import { TaskScheduler } from "./scheduler/scheduler.ts";
 import {
   CheckpointManager,
   type RevertPreview,
@@ -55,7 +54,6 @@ import { LocalArtifactStore } from "./telemetry/artifacts.ts";
 import { BackgroundProcessManager } from "../infrastructure/process/bg-manager.ts";
 import { applyPatchTool } from "./tools/builtin/apply-patch.ts";
 import { askUserTool } from "./tools/builtin/ask-user.ts";
-import type { AutomationGateway } from "./tools/builtin/automation-tools.ts";
 import { createBgProcessTools } from "./tools/builtin/bg-process.ts";
 import { createDiscoverToolsTool } from "./tools/builtin/discover-tools.ts";
 import { echoTool } from "./tools/builtin/echo.ts";
@@ -73,7 +71,7 @@ import { globTool } from "./tools/builtin/glob.ts";
 import { grepTool } from "./tools/builtin/grep.ts";
 import { lsTool } from "./tools/builtin/ls.ts";
 import { createMemorySaveTool, createMemorySearchTool } from "./tools/builtin/memory-tools.ts";
-import { mkdirTool } from "./tools/builtin/personal-files.ts";
+import { mkdirTool } from "./tools/builtin/mkdir.ts";
 import { createMcpResourceTools } from "./tools/builtin/mcp-tools.ts";
 import { createReadArtifactTool } from "./tools/builtin/read-artifact.ts";
 import { readTool } from "./tools/builtin/read.ts";
@@ -101,7 +99,6 @@ export interface HarnessRuntimeOptions {
   providers?: ModelProvider[];
   registerDefaultTools?: boolean;
   artifacts?: ArtifactStoreRef;
-  automationGateway?: AutomationGateway;
 }
 
 export interface SubmitTaskOptions {
@@ -153,8 +150,6 @@ export class HarnessRuntime {
   public readonly lsp: LspManager;
   public readonly checkpoints: CheckpointManager;
   public readonly bgProcesses: BackgroundProcessManager;
-  public readonly scheduler: TaskScheduler;
-  public readonly automationGateway?: AutomationGateway;
   public artifacts?: ArtifactStoreRef;
   private readonly managedExecution: boolean;
   private readonly activeRunsBySession = new Map<string, ActiveRunEntry>();
@@ -185,8 +180,6 @@ export class HarnessRuntime {
             trustedWorkspaceWrites: this.config.permissions.trustedWorkspaceWrites,
             trustedWorkspaceCommands: this.config.permissions.trustedWorkspaceCommands,
             trustedMcpServers: this.config.permissions.trustedMcpServers,
-            trustedDesktopActions: this.config.permissions.trustedDesktopActions,
-            trustedWebTools: this.config.permissions.trustedWebTools,
           },
     );
     this.providers = new ProviderRegistry();
@@ -224,8 +217,6 @@ export class HarnessRuntime {
     this.context = new ContextAssembler(this.db, this.skills, this.memory);
     this.mcp = new McpManager(this.config.mcpServers);
     this.lsp = new LspManager({ enabled: this.config.lsp?.enabled ?? true });
-    this.scheduler = new TaskScheduler(this.db);
-    this.automationGateway = options.automationGateway;
 
     if (options.providers && options.providers.length > 0) {
       for (const p of options.providers) {

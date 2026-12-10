@@ -202,34 +202,11 @@ export const HarnessConfigSchema = z.object({
       trustedWorkspaceWrites: z.boolean().default(false),
       trustedWorkspaceCommands: z.boolean().default(false),
       trustedMcpServers: z.boolean().default(false),
-      trustedDesktopActions: z.boolean().default(false),
-      trustedWebTools: z.boolean().default(false),
     })
     .default({
       trustedWorkspaceWrites: false,
       trustedWorkspaceCommands: false,
       trustedMcpServers: false,
-      trustedDesktopActions: false,
-      trustedWebTools: false,
-    }),
-  tools: z
-    .object({
-      webSearch: z
-        .object({
-          enabled: z.boolean().default(false),
-          endpoint: z.string().url().optional(),
-          apiKeyEnv: z.string().optional(),
-        })
-        .default({ enabled: false }),
-      weather: z
-        .object({
-          enabled: z.boolean().default(true),
-        })
-        .default({ enabled: true }),
-    })
-    .default({
-      webSearch: { enabled: false },
-      weather: { enabled: true },
     }),
 });
 

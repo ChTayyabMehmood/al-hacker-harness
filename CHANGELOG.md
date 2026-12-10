@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Preserve existing file permission bits during atomic edits, writes and patches; reject stale replacement snapshots and require explicit overwrite; preserve compacted conversation context when forking sessions.
+
+- Enforced read-only Plan mode in the permission engine and dispatcher for legacy profiles and hidden mutating MCP tool calls.
+- Make the Bun executable available read-only to sandboxed shell commands without exposing its parent directory.
+
+- Retired the Studio, scheduler, daemon and external coding adapter from the active tree, retaining their Git history and historical database data; removed the cron dependency.
+
 - Refuse tool execution when a model stream terminates abnormally or lacks a finish event, preventing side effects from partial responses.
 - Removed obsolete assistant prompts and OpenCode configuration from the active coding profile and package surface; legacy profile values resolve to coding.
 

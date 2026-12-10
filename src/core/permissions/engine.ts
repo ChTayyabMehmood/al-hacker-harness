@@ -122,11 +122,7 @@ export interface PermissionPolicy {
   trustedWorkspaceWrites: boolean;
   trustedWorkspaceCommands: boolean;
   trustedMcpServers: boolean;
-  trustedDesktopActions: boolean;
-  trustedWebTools: boolean;
 }
-
-const DESKTOP_TARGET_PREFIXES = ["open_url", "launch_app", "media_control"];
 
 const SENSITIVE_COMMAND_RE =
   /(?:~|\$HOME|\$\{HOME\})[\\/]?|(?:^|[\s"'=:])(?:[^\s"']*[\\/])?(?:\.ssh|\.aws|\.gnupg|\.alhacker|credentials\.json|id_rsa|id_ed25519|\.netrc|\.npmrc|\.env(?:\.[A-Za-z0-9_-]+)?)(?:[\s"'/]|$)/i;
@@ -207,8 +203,8 @@ export class PermissionEngine {
       };
     }
 
-    // 3. Plan mode enforces read-only operations for profiles with modes.
-    if ((req.profile === "coding" || req.profile === "unified") && req.mode === "plan") {
+    // 3. Plan mode is read-only even when a legacy profile value is supplied.
+    if (req.mode === "plan") {
       if (req.category === "write" || req.category === "delete" || req.category === "execute") {
         return {
           decision: "deny",
@@ -230,36 +226,6 @@ export class PermissionEngine {
         decision: "allow",
         reason: "Trusted local MCP server execution (operator policy)",
         scope: "trusted-mcp",
-        ruleKey,
-        canApproveSession: false,
-      };
-    }
-
-    // 3a2. Read-only built-in web tools under the explicit local web policy.
-    if (
-      this.policy?.trustedWebTools &&
-      req.category === "network" &&
-      (req.toolName === "web_fetch" || req.toolName === "web_search" || req.toolName === "weather")
-    ) {
-      return {
-        decision: "allow",
-        reason: "Trusted read-only web tool (operator policy)",
-        scope: "trusted-web",
-        ruleKey,
-        canApproveSession: false,
-      };
-    }
-
-    // 3b. Explicitly trusted desktop actions (open URL/app, media control).
-    if (
-      this.policy?.trustedDesktopActions &&
-      req.category === "execute" &&
-      DESKTOP_TARGET_PREFIXES.includes(req.toolName)
-    ) {
-      return {
-        decision: "allow",
-        reason: "Trusted local desktop action (operator policy)",
-        scope: "trusted-desktop",
         ruleKey,
         canApproveSession: false,
       };

@@ -189,6 +189,7 @@
         "toolName": "write",
         "input": {
           "path": "src/cache.ts",
+          "overwrite": true,
           "content": "export class MiniCache {\n  private map = new Map<string, number>();\n  constructor(private readonly cap: number) {}\n  get(k: string): number | undefined { return this.map.get(k); }\n  set(k: string, v: number): void {\n    if (this.map.has(k)) this.map.delete(k);\n    this.map.set(k, v);\n    if (this.map.size > this.cap) {\n      const oldest = this.map.keys().next().value;\n      if (oldest !== undefined) this.map.delete(oldest);\n    }\n  }\n}\n"
         }
       },
@@ -216,6 +217,7 @@
         "toolName": "write",
         "input": {
           "path": "src/array.ts",
+          "overwrite": true,
           "content": "export function chunk<T>(arr: T[], size: number): T[][] {\n  const out: T[][] = [];\n  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));\n  return out;\n}\n"
         }
       },
@@ -243,6 +245,7 @@
         "toolName": "write",
         "input": {
           "path": "src/retry.ts",
+          "overwrite": true,
           "content": "export async function retry<T>(fn: () => Promise<T>, attempts: number): Promise<T> {\n  let lastErr: unknown;\n  for (let i = 0; i < attempts; i += 1) {\n    try { return await fn(); } catch (err) { lastErr = err; }\n  }\n  throw lastErr;\n}\n"
         }
       },
@@ -270,6 +273,7 @@
         "toolName": "write",
         "input": {
           "path": "src/env.ts",
+          "overwrite": true,
           "content": "export function parseEnv(text: string): Record<string, string> {\n  const out: Record<string, string> = {};\n  for (const raw of text.split(/\\r?\\n/)) {\n    const line = raw.trim();\n    if (!line || line.startsWith(\"#\")) continue;\n    const idx = line.indexOf(\"=\");\n    if (idx !== -1) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();\n  }\n  return out;\n}\n"
         }
       },
@@ -297,6 +301,7 @@
         "toolName": "write",
         "input": {
           "path": "src/format.ts",
+          "overwrite": true,
           "content": "function usd(n: number): string { return `$${n.toFixed(2)}`; }\nexport const formatTotal = usd;\nexport const formatTax = usd;\n"
         }
       },
@@ -371,6 +376,7 @@
         "toolName": "write",
         "input": {
           "path": "src/user.ts",
+          "overwrite": true,
           "content": "export function validateUser(name?: string): boolean {\n  if (!name) return false;\n  return name.trim().length > 0;\n}\n"
         }
       },
@@ -550,6 +556,7 @@
         "toolName": "write",
         "input": {
           "path": "README.md",
+          "overwrite": true,
           "content": "# Greet\n\n- `greet(name: string): string` — returns a greeting message.\n"
         }
       }
@@ -601,6 +608,7 @@
         "toolName": "write",
         "input": {
           "path": "src/clamp-min.ts",
+          "overwrite": true,
           "content": "export function minOrZero(a: number, b: number): number { return Math.max(0, Math.min(a, b)); }\n"
         }
       },
@@ -634,6 +642,7 @@
         "toolName": "write",
         "input": {
           "path": "src/trim-newline.ts",
+          "overwrite": true,
           "content": "export function stripTrailingNl(s: string): string { return s.replace(/[\\r\\n]+$/, \"\"); }\n"
         }
       },
@@ -667,6 +676,7 @@
         "toolName": "write",
         "input": {
           "path": "src/sum-empty.ts",
+          "overwrite": true,
           "content": "export function average(nums: number[]): number { return nums.length === 0 ? 0 : nums.reduce((a, b) => a + b, 0) / nums.length; }\n"
         }
       },
@@ -700,6 +710,7 @@
         "toolName": "write",
         "input": {
           "path": "src/percent-cap.ts",
+          "overwrite": true,
           "content": "export function toPercent(ratio: number): number { return Math.round(ratio * 100); }\n"
         }
       },
@@ -733,6 +744,7 @@
         "toolName": "write",
         "input": {
           "path": "src/bool-parse.ts",
+          "overwrite": true,
           "content": "export function parseFlag(v?: string): boolean { return v?.trim().toLowerCase() === \"true\" || v === \"1\"; }\n"
         }
       },
@@ -760,6 +772,7 @@
         "toolName": "write",
         "input": {
           "path": "src/pick-keys.ts",
+          "overwrite": true,
           "content": "export function pickKeys<T extends Record<string, unknown>, K extends keyof T>(obj: T, keys: K[]): Pick<T, K> {\n  const out = {} as Pick<T, K>;\n  for (const k of keys) if (k in obj) out[k] = obj[k];\n  return out;\n}\n"
         }
       },
@@ -787,6 +800,7 @@
         "toolName": "write",
         "input": {
           "path": "src/omit-keys.ts",
+          "overwrite": true,
           "content": "export function omitKeys<T extends Record<string, unknown>, K extends keyof T>(obj: T, keys: K[]): Omit<T, K> {\n  const drop = new Set<keyof T>(keys);\n  const out: Record<string, unknown> = {};\n  for (const [k, v] of Object.entries(obj)) if (!drop.has(k as K)) out[k] = v;\n  return out as Omit<T, K>;\n}\n"
         }
       },
@@ -814,6 +828,7 @@
         "toolName": "write",
         "input": {
           "path": "src/group-by.ts",
+          "overwrite": true,
           "content": "export function groupBy<T>(items: T[], keyFn: (x: T) => string): Record<string, T[]> {\n  const out: Record<string, T[]> = {};\n  for (const item of items) { const k = keyFn(item); (out[k] ??= []).push(item); }\n  return out;\n}\n"
         }
       },
@@ -841,6 +856,7 @@
         "toolName": "write",
         "input": {
           "path": "src/truncate-text.ts",
+          "overwrite": true,
           "content": "export function truncateText(s: string, max: number): string {\n  if (s.length <= max) return s;\n  return max <= 3 ? s.slice(0, max) : `${s.slice(0, max - 3)}...`;\n}\n"
         }
       },
@@ -868,6 +884,7 @@
         "toolName": "write",
         "input": {
           "path": "src/partition-list.ts",
+          "overwrite": true,
           "content": "export function partition<T>(items: T[], pred: (x: T) => boolean): [T[], T[]] {\n  const yes: T[] = []; const no: T[] = [];\n  for (const x of items) (pred(x) ? yes : no).push(x);\n  return [yes, no];\n}\n"
         }
       },
@@ -901,6 +918,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod31.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:31] ${s.trim()}`; }\nexport const labelA31 = (s: string) => fmt(\"A\", s);\nexport const labelB31 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -934,6 +952,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod32.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:32] ${s.trim()}`; }\nexport const labelA32 = (s: string) => fmt(\"A\", s);\nexport const labelB32 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -967,6 +986,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod33.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:33] ${s.trim()}`; }\nexport const labelA33 = (s: string) => fmt(\"A\", s);\nexport const labelB33 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -1000,6 +1020,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod34.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:34] ${s.trim()}`; }\nexport const labelA34 = (s: string) => fmt(\"A\", s);\nexport const labelB34 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -1033,6 +1054,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod35.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:35] ${s.trim()}`; }\nexport const labelA35 = (s: string) => fmt(\"A\", s);\nexport const labelB35 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -1066,6 +1088,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod36.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:36] ${s.trim()}`; }\nexport const labelA36 = (s: string) => fmt(\"A\", s);\nexport const labelB36 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -1099,6 +1122,7 @@
         "toolName": "write",
         "input": {
           "path": "src/mod37.ts",
+          "overwrite": true,
           "content": "function fmt(tag: string, s: string): string { return `[${tag}:37] ${s.trim()}`; }\nexport const labelA37 = (s: string) => fmt(\"A\", s);\nexport const labelB37 = (s: string) => fmt(\"B\", s);\n"
         }
       },
@@ -1880,6 +1904,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API63.md",
+          "overwrite": true,
           "content": "# API 63\n\n- `helper63(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -1910,6 +1935,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API64.md",
+          "overwrite": true,
           "content": "# API 64\n\n- `helper64(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -1940,6 +1966,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API65.md",
+          "overwrite": true,
           "content": "# API 65\n\n- `helper65(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -1970,6 +1997,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API66.md",
+          "overwrite": true,
           "content": "# API 66\n\n- `helper66(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -2000,6 +2028,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API67.md",
+          "overwrite": true,
           "content": "# API 67\n\n- `helper67(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -2030,6 +2059,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API68.md",
+          "overwrite": true,
           "content": "# API 68\n\n- `helper68(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -2060,6 +2090,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API69.md",
+          "overwrite": true,
           "content": "# API 69\n\n- `helper69(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -2090,6 +2121,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API70.md",
+          "overwrite": true,
           "content": "# API 70\n\n- `helper70(name: string): string` — prefixes identifier.\n"
         }
       }
@@ -2120,6 +2152,7 @@
         "toolName": "write",
         "input": {
           "path": "docs/API71.md",
+          "overwrite": true,
           "content": "# API 71\n\n- `helper71(name: string): string` — prefixes identifier.\n"
         }
       }

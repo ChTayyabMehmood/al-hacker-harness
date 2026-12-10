@@ -20,7 +20,7 @@ export function registerConfigCommands(program: Command): void {
   configCmd
     .command("trust-local")
     .description(
-      "Enable the explicit local trust policy for workspace writes, safe commands, trusted MCP servers, and desktop actions",
+      "Enable the explicit local trust policy for workspace writes, safe commands, and trusted MCP servers",
     )
     .option("--disable", "Turn the local trust policy off again")
     .option("--json", "Emit JSON")
@@ -31,8 +31,6 @@ export function registerConfigCommands(program: Command): void {
         trustedWorkspaceWrites: enabled,
         trustedWorkspaceCommands: enabled,
         trustedMcpServers: enabled,
-        trustedDesktopActions: enabled,
-        trustedWebTools: enabled,
       };
       saveConfig(cfg);
       if (opts.json) {

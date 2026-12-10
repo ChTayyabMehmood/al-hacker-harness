@@ -3,13 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessConfigSchema, HarnessRuntime, ScriptedMockProvider } from "../../src/index.ts";
-import {
-  loadImportedMcpConfigsFromFile,
-  parseImportedMcpConfigs,
-} from "../../src/core/mcp/importer.ts";
+import { parseImportedMcpConfigs } from "../../src/core/mcp/importer.ts";
 import { LocalCredentialStore } from "../../src/infrastructure/credentials/store.ts";
 
-describe("OpenCode behavioral parity enhancements", () => {
+describe("Repository tools and MCP imports", () => {
   const dirs: string[] = [];
   const runtimes: HarnessRuntime[] = [];
 
@@ -103,48 +100,7 @@ describe("OpenCode behavioral parity enhancements", () => {
     expect(toolText).not.toContain("skip.md");
   });
 
-  test("parseImportedMcpConfigs imports OpenCode opencode.json local & remote MCP entries with trusted=false default", () => {
-    const dir = mkdtempSync(join(tmpdir(), "alhacker-oc-mcp-"));
-    dirs.push(dir);
-    const opencodeFile = join(dir, "opencode.json");
-    writeFileSync(
-      opencodeFile,
-      JSON.stringify({
-        mcp: {
-          localfs: {
-            type: "local",
-            command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
-            environment: { NODE_ENV: "production" },
-            enabled: true,
-          },
-          context7: {
-            type: "remote",
-            url: "https://mcp.context7.com/mcp",
-            headers: { "X-Test": "1" },
-            oauth: false,
-            enabled: true,
-          },
-        },
-      }),
-      "utf8",
-    );
-
-    const parsed = loadImportedMcpConfigsFromFile(opencodeFile);
-    expect(parsed).toHaveLength(2);
-    const local = parsed.find((p) => p.name === "localfs");
-    expect(local?.format).toBe("opencode");
-    expect(local?.config.transport).toBe("stdio");
-    expect(local?.config.command).toBe("npx");
-    expect(local?.config.args).toEqual(["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]);
-    expect(local?.config.env).toEqual({ NODE_ENV: "production" });
-    expect(local?.config.trusted).toBe(false);
-
-    const remote = parsed.find((p) => p.name === "context7");
-    expect(remote?.format).toBe("opencode");
-    expect(remote?.config.transport).toBe("streamable-http");
-    expect(remote?.config.url).toBe("https://mcp.context7.com/mcp");
-    expect(remote?.config.trusted).toBe(false);
-
+  test("MCP imports remain untrusted by default", () => {
     const claudeParsed = parseImportedMcpConfigs(
       JSON.stringify({
         mcpServers: {
